@@ -13,7 +13,17 @@ internal sealed class ApiSettings
     /// <summary>Connection string.</summary>
     public required string Postgres { get; init; }
 
-    /// <summary>The keys of all sessions are derived from this one.</summary>
+    /// <summary>
+    /// What browsers have in their address bar, for example <c>https://agents.example.com</c>. Needed when something in front of the
+    /// API ends the encryption. Its headers are not asked, they could be made up.
+    /// </summary>
+    public Uri? PublicAddress { get; init; }
+
+    public required LoginSettings Login { get; init; }
+
+    /// <summary>
+    /// The keys of all sessions, of the login cookie and of stored secrets are derived from this one.
+    /// </summary>
     public required string MasterKey { get; init; }
 
     public required string ControllerKey { get; init; }
@@ -33,10 +43,13 @@ internal sealed class ApiSettings
         foreach (var (name, value) in new[]
                  {
                      (nameof(Postgres), settings.Postgres), (nameof(MasterKey), settings.MasterKey),
-                     (nameof(ControllerKey), settings.ControllerKey)
+                     (nameof(ControllerKey), settings.ControllerKey), ("Login:Authority", settings.Login?.Authority),
+                     ("Login:ClientSecret", settings.Login?.ClientSecret), ("Login:Group", settings.Login?.Group)
                  })
             if (string.IsNullOrWhiteSpace(value))
                 throw new InvalidOperationException($"The setting {name} is missing.");
+        if (settings.MasterKey.Length < 32)
+            throw new InvalidOperationException($"The setting {nameof(MasterKey)} needs at least 32 characters.");
         return settings;
     }
 }

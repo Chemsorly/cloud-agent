@@ -8,14 +8,14 @@ public sealed class Balancer : IAsyncDisposable
 {
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _end = new();
-    private readonly Func<IReadOnlyList<int>> _ports;
+    private readonly Func<IReadOnlyList<DnsEndPoint>> _replicas;
     private int _next;
 
-    /// <param name="ports">Of the replicas, asked again for every connection.</param>
+    /// <param name="replicas">Asked again for every connection.</param>
     /// <param name="port">Null for a free one, that only this machine can use.</param>
-    public Balancer(Func<IReadOnlyList<int>> ports, int? port = null)
+    public Balancer(Func<IReadOnlyList<DnsEndPoint>> replicas, int? port = null)
     {
-        _ports = ports;
+        _replicas = replicas;
         _listener = new TcpListener(port is null ? IPAddress.Loopback : IPAddress.Any, port ?? 0);
         _listener.Start();
         _ = AcceptAsync();
@@ -45,13 +45,14 @@ public sealed class Balancer : IAsyncDisposable
     private async Task ForwardAsync(TcpClient client)
     {
         using var _ = client;
-        foreach (var __ in _ports())
+        foreach (var __ in _replicas())
         {
-            var ports = _ports();
+            var replicas = _replicas();
             using var replica = new TcpClient();
             try
             {
-                await replica.ConnectAsync(IPAddress.Loopback, ports[Interlocked.Increment(ref _next) % ports.Count], _end.Token);
+                var next = replicas[Interlocked.Increment(ref _next) % replicas.Count];
+                await replica.ConnectAsync(next.Host, next.Port, _end.Token);
             }
             catch (SocketException)
             {

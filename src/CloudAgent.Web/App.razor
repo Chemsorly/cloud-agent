@@ -1,10 +1,15 @@
 @inject AppVersion Version
+@inject SignIn SignIn
 @inject NavigationManager Navigation
 @implements IDisposable
 
 @if (Version.IsOutdated)
 {
     <p class="update" role="status">There is a new version. <button class="link" @onclick="() => Navigation.Refresh(forceReload: true)">Reload</button></p>
+}
+@if (SignIn.IsNeeded)
+{
+    <p class="update" role="status">You are not signed in any more. <a class="link" href="@SignIn.Address" target="_top">Sign in</a></p>
 }
 <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="page">
@@ -13,7 +18,15 @@
 </Router>
 
 @code {
-    protected override void OnInitialized() => Version.Changed += StateHasChanged;
+    protected override void OnInitialized()
+    {
+        Version.Changed += StateHasChanged;
+        SignIn.Changed += StateHasChanged;
+    }
 
-    public void Dispose() => Version.Changed -= StateHasChanged;
+    public void Dispose()
+    {
+        Version.Changed -= StateHasChanged;
+        SignIn.Changed -= StateHasChanged;
+    }
 }

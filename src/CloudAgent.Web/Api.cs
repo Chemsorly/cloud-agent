@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Http;
 namespace CloudAgent.Web;
 
 /// <summary>The calls of the browser.</summary>
-public sealed class Api(HttpClient http, AppVersion version)
+public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
 {
     /// <summary>The API sends a sign of life every 15 seconds.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(35);
@@ -79,6 +79,7 @@ public sealed class Api(HttpClient http, AppVersion version)
         request.SetBrowserResponseStreamingEnabled(true);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, silence.Token);
         version.Compare(response);
+        await signIn.CheckAsync(response);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(silence.Token);
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(silence.Token))
@@ -94,8 +95,10 @@ public sealed class Api(HttpClient http, AppVersion version)
         using var request = new HttpRequestMessage(method, address);
         if (content is not null)
             request.Content = JsonContent.Create(content, content.GetType(), options: ContractJson.Options);
+        request.Headers.Add(Routes.OwnHeader, "1");
         var response = await http.SendAsync(request, ct);
         version.Compare(response);
+        await signIn.CheckAsync(response);
         return response;
     }
 }

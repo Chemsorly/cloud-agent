@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using CloudAgent.Contracts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,10 +13,10 @@ using Microsoft.Extensions.Options;
 
 namespace CloudAgent.TestHost;
 
-/// <summary>The API as in production, only with a login for tests.</summary>
+/// <summary>The API as in production, only with a login for tests, unless the settings name a login server.</summary>
 public sealed class Replica : WebApplicationFactory<Program>
 {
-    public const string MasterKey = "master-key-for-tests";
+    public const string MasterKey = "master-key-for-tests-with-32-characters";
     public const string ControllerKey = "controller-key-for-tests";
 
     // Below the range the system takes ports for outgoing connections from.
@@ -44,17 +45,22 @@ public sealed class Replica : WebApplicationFactory<Program>
         builder.UseSetting("InternalPort", $"{InternalPort}");
         builder.UseSetting("MasterKey", MasterKey);
         builder.UseSetting("ControllerKey", ControllerKey);
+        builder.UseSetting("Login:Authority", "http://localhost/not-used");
+        builder.UseSetting("Login:ClientSecret", "not-used");
+        builder.UseSetting("Login:Group", "not-used");
         foreach (var (name, value) in _settings)
             builder.UseSetting(name, value);
         builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
-        builder.ConfigureTestServices(services => services
-            .AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestLogin>("Test", null));
+        if (!_settings.ContainsKey("Login:Authority"))
+            builder.ConfigureTestServices(services => services
+                .AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestLogin>("Test", null));
     }
 
     /// <param name="user">Null for somebody who isn't signed in.</param>
     public HttpClient Browser(string? user)
     {
         var client = new HttpClient { BaseAddress = new Uri($"http://localhost:{PublicPort}") };
+        client.DefaultRequestHeaders.Add(Routes.OwnHeader, "1");
         if (user is not null)
             client.DefaultRequestHeaders.Add(TestLogin.Header, user);
         return client;

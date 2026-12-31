@@ -40,6 +40,33 @@ public sealed class AccessTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Another_site_can_not_change_anything_with_the_cookie_of_a_browser()
+    {
+        var session = await api.NewSessionAsync();
+        session.Browser.DefaultRequestHeaders.Remove(Routes.OwnHeader);
+        foreach (var (method, route, _) in Endpoints().Where(e => e.Caller == Caller.Browser && e.Method != HttpMethod.Get))
+            Assert.Equal(HttpStatusCode.Unauthorized, (await CallAsync(session.Browser, method, route, session.Id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task What_the_api_answers_can_not_run_as_a_page()
+    {
+        using var client = api.Replicas[0].Browser(null);
+        Assert.StartsWith("default-src 'none'", (await client.GetAsync("/health")).Headers.GetValues("Content-Security-Policy").Single());
+        var page = (await client.GetAsync("/s/anything")).Headers.GetValues("Content-Security-Policy").Single();
+        Assert.StartsWith("default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-", page);
+        Assert.DoesNotContain("unsafe-inline", page);
+    }
+
+    [Fact]
+    public async Task A_login_server_that_is_away_leads_to_a_page_that_says_so()
+    {
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var answer = await client.GetAsync($"http://localhost:{api.Replicas[0].PublicPort}{Routes.Login}");
+        Assert.Equal("/no-access?failed=true", answer.Headers.Location?.ToString());
+    }
+
+    [Fact]
     public void Every_endpoint_says_who_may_call_it() => Assert.All(Endpoints(), e => Assert.NotNull(e.Caller));
 
     [Fact]

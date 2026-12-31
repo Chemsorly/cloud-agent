@@ -16,15 +16,15 @@ internal static class Endpoints
             : await store.CreateAsync(owner, wanted, ct) is { } session ? Results.Ok(session)
             : Results.Conflict());
 
-        browser.MapGet(Routes.SessionsStream, (Owner owner, SessionListStream stream, CancellationToken ct) =>
-            TypedResults.ServerSentEvents(stream.FollowAsync(owner, ct)));
+        browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
+            TypedResults.ServerSentEvents(stream.FollowAsync(owner, context.EndsWithLogin(ct).Token)));
 
         browser.MapPut(Routes.Seen, async (Guid session, Owner owner, Seen seen, SessionStore store, CancellationToken ct) =>
             Answer(await store.MarkSeenAsync(owner, session, seen.Seq, ct)));
 
         browser.MapGet(Routes.Stream, async (
-                Guid session, long? after, Owner owner, SessionStream stream, CancellationToken ct) =>
-            await stream.OpenAsync(owner, session, after, ct) ?? Results.NotFound());
+                HttpContext context, Guid session, long? after, Owner owner, SessionStream stream, CancellationToken ct) =>
+            await stream.OpenAsync(owner, session, after, context.EndsWithLogin(ct).Token) ?? Results.NotFound());
 
         browser.MapGet(Routes.Events, async (
                 Guid session, long before, Owner owner, SessionStream stream, CancellationToken ct) =>

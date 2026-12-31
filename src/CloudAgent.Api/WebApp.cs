@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CloudAgent.Contracts;
@@ -12,9 +14,34 @@ internal static partial class WebApp
     private static readonly string Version =
         typeof(WebApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
-    public static void UseVersionHeader(this WebApplication app) => app.Use((context, next) =>
+    /// <summary>The address the browser sees, for the way back from the login.</summary>
+    public static void UsePublicAddress(this WebApplication app, ApiSettings settings)
     {
-        context.Response.Headers[Routes.VersionHeader] = Version;
+        if (settings.PublicAddress is not { } address)
+            return;
+        app.Use((context, next) =>
+        {
+            context.Request.Scheme = address.Scheme;
+            context.Request.Host = HostString.FromUriComponent(address);
+            return next(context);
+        });
+    }
+
+    /// <summary>
+    /// For all answers. Whatever an agent has written: opened as a page of its own, it can't load or run anything here.
+    /// </summary>
+    public static void UseHeaders(this WebApplication app) => app.Use((context, next) =>
+    {
+        var headers = context.Response.Headers;
+        headers[Routes.VersionHeader] = Version;
+        headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "same-origin";
+        headers["Cross-Origin-Opener-Policy"] = "same-origin";
+        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        if (context.Request.IsHttps)
+            headers.StrictTransportSecurity = "max-age=31536000";
         return next(context);
     });
 
@@ -27,16 +54,17 @@ internal static partial class WebApp
         var anyone = new CallerMetadata(Caller.Anyone);
         app.MapStaticAssets().Add(endpoint => endpoint.Metadata.Add(anyone));
 
-        var page = new Lazy<string>(() => ReadPage(app));
+        var page = new Lazy<Page>(() => ReadPage(app));
         app.MapFallback((HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-cache";
-            return Results.Content(page.Value, "text/html; charset=utf-8");
+            context.Response.Headers.ContentSecurityPolicy = page.Value.Policy;
+            return Results.Content(page.Value.Html, "text/html; charset=utf-8");
         }).WithMetadata(anyone, new HttpMethodMetadata([HttpMethods.Get, HttpMethods.Head]));
     }
 
     /// <summary>The page with the hashed names. The build does this too, but not for a web app that is part of an API.</summary>
-    private static string ReadPage(WebApplication app)
+    private static Page ReadPage(WebApplication app)
     {
         var names = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Select(e => e.Metadata.GetMetadata<StaticAssetDescriptor>()).OfType<StaticAssetDescriptor>()
@@ -50,9 +78,16 @@ internal static partial class WebApp
             names.TryGetValue(match.Groups["name"].Value, out var hashed) ? $"{match.Groups["attribute"]}=\"{hashed}\"" : match.Value);
         // For the scripts that are loaded by other scripts.
         var imports = names.Where(n => n.Key.EndsWith(".js")).ToDictionary(n => $"./{n.Key}", n => $"./{n.Value}");
-        return html.Replace("<script type=\"importmap\"></script>",
-            $"<script type=\"importmap\">{JsonSerializer.Serialize(new { imports })}</script>");
+        var map = JsonSerializer.Serialize(new { imports });
+        return new Page(
+            html.Replace("<script type=\"importmap\"></script>", $"<script type=\"importmap\">{map}</script>"),
+            // The map can only be written into the page, so its hash allows exactly this one.
+            $"default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(map)))}'; "
+            + "style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; "
+            + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     }
+
+    private sealed record Page(string Html, string Policy);
 
     [GeneratedRegex("(?<attribute>src|href)=\"(?<name>[^\"]+)\"")]
     private static partial Regex Address();
