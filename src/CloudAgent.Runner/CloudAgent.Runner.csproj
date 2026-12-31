@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../CloudAgent.Acp/CloudAgent.Acp.csproj" />
+    <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+  </ItemGroup>
+</Project>

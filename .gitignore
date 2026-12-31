@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
+
+# Credentials
+.env
+
+# Recorded sessions, only for working on the chat locally
+recordings/
+
+# Working notes, not for the repository
+/.claude/
+/CLAUDE.md

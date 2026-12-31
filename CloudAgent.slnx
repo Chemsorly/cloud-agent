@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CloudAgent.Acp/CloudAgent.Acp.csproj" />
+    <Project Path="src/CloudAgent.AcpProbe/CloudAgent.AcpProbe.csproj" />
+    <Project Path="src/CloudAgent.Api/CloudAgent.Api.csproj" />
+    <Project Path="src/CloudAgent.Chat/CloudAgent.Chat.csproj" />
+    <Project Path="src/CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+    <Project Path="src/CloudAgent.Controller/CloudAgent.Controller.csproj" />
+    <Project Path="src/CloudAgent.Runner/CloudAgent.Runner.csproj" />
+    <Project Path="src/CloudAgent.Web/CloudAgent.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CloudAgent.Acp.Tests/CloudAgent.Acp.Tests.csproj" />
+    <Project Path="tests/CloudAgent.FakeAgent/CloudAgent.FakeAgent.csproj" />
+  </Folder>
+</Solution>

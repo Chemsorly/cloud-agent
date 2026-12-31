@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <PropertyGroup>
+    <!-- Puts the hashed file names into index.html. -->
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CloudAgent.Chat/CloudAgent.Chat.csproj" />
+    <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+  </ItemGroup>
+</Project>

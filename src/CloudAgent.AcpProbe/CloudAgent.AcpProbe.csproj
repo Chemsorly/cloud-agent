@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>acp-probe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="number.png" LogicalName="number.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CloudAgent.Acp/CloudAgent.Acp.csproj" />
+  </ItemGroup>
+</Project>
