@@ -11,14 +11,23 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
 {
     private readonly CloudAgent.TestHost.Installation _system = server.System;
 
+    private static ILocator Button(IPage page) => page.GetByRole(AriaRole.Link, new() { Name = "Sign in", Exact = true });
+
     /// <summary>Somebody who isn't signed in and opens a page.</summary>
     private async Task<IPage> OpenAsync(string path, string user)
     {
         var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}{path}", null);
+        if (!path.StartsWith(Routes.Login))
+            await Button(page).ClickAsync();
+        await SignInAsync(page, user);
+        return page;
+    }
+
+    private static async Task SignInAsync(IPage page, string user)
+    {
         await page.GetByLabel("Username or email").FillAsync(user);
         await page.GetByLabel("Password", new() { Exact = true }).FillAsync(user);
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign In" }).ClickAsync();
-        return page;
     }
 
     [Fact]
@@ -43,28 +52,39 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
         Assert.Equal((true, true, SameSiteAttribute.Strict), (cookie.HttpOnly, cookie.Secure, cookie.SameSite));
     }
 
+    [Theory, InlineData("desktop", ColorScheme.Light), InlineData("phone", ColorScheme.Dark)]
+    public async Task Somebody_who_is_not_signed_in_sees_only_the_way_in(string device, ColorScheme colors)
+    {
+        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null, phone: device == "phone", colors: colors);
+        await Expect(Button(page)).ToBeVisibleAsync();
+        await Expect(page.GetByText("New session")).ToHaveCountAsync(0);
+        await Expect(page).ToHaveURLAsync($"{_system.Address}/new");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"welcome-{device}") });
+    }
+
     [Fact]
-    public async Task The_page_signs_in_again_when_the_login_has_ended_and_keeps_the_text()
+    public async Task When_the_login_has_ended_the_page_says_so_and_keeps_the_text()
     {
         var page = await OpenAsync("/new", "alice");
         await page.GetByLabel("Task").FillAsync("Half a thought");
         // Only the open list uses the login. It ends with it, and the login server still knows the browser.
-        await page.WaitForRequestAsync(r => r.Url.Contains("/login?to="), new() { Timeout = 60_000 });
+        await Expect(page.GetByText("Your login has ended")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        await Button(page).ClickAsync();
         await Expect(page).ToHaveURLAsync($"{_system.Address}/new");
         await Expect(page.GetByLabel("Task")).ToHaveValueAsync("Half a thought");
         await Expect(page.GetByText("No sessions yet").Or(page.GetByRole(AriaRole.Listitem)).First).ToBeVisibleAsync();
     }
 
     [Fact]
-    public async Task A_browser_that_refuses_the_cookie_does_not_go_round_in_circles()
+    public async Task Signing_in_in_another_tab_is_enough()
     {
-        var page = await OpenAsync("/new", "alice");
-        await Expect(page.GetByLabel("Task")).ToBeVisibleAsync();
-        await page.Context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 401 }));
-        await page.ReloadAsync();
-        // Once to the login server and back, and the app starts twice.
-        await Expect(page.GetByText("You are not signed in any more")).ToBeVisibleAsync(new() { Timeout = 60_000 });
-        await Expect(page).ToHaveURLAsync($"{_system.Address}/new");
+        var first = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null);
+        await Expect(Button(first)).ToBeVisibleAsync();
+        var second = await first.Context.NewPageAsync();
+        await second.GotoAsync($"{_system.Address}{Routes.Login}");
+        await SignInAsync(second, "alice");
+        await Expect(second.GetByLabel("Task")).ToBeVisibleAsync();
+        await Expect(first.GetByLabel("Task")).ToBeVisibleAsync(new() { Timeout = 30_000 });
     }
 
     [Fact]

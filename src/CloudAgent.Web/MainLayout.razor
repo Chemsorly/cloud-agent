@@ -1,8 +1,9 @@
 @inherits LayoutComponentBase
 @inject NavigationManager Navigation
+@inject SignIn SignIn
 @implements IDisposable
 
-<div class="app" data-view="@(_path.Length == 0 ? "list" : "main")">
+<div class="app @(SignIn.IsSignedIn is null ? "waiting" : null)" data-view="@(_path.Length == 0 ? "list" : "main")">
     <aside class="side">
         <div class="side-top"><a href="" class="name">Cloud Agent</a><a class="icon" href="settings" title="Settings" aria-label="Settings"><Icon Name="gear" /></a></div>
         <a class="btn primary new-session" href="new"><Icon Name="plus" />New session</a>
