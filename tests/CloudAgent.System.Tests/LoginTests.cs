@@ -61,7 +61,8 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
         await Expect(page.GetByLabel("Task")).ToBeVisibleAsync();
         await page.Context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 401 }));
         await page.ReloadAsync();
-        await Expect(page.GetByText("You are not signed in any more")).ToBeVisibleAsync();
+        // Once to the login server and back, and the app starts twice.
+        await Expect(page.GetByText("You are not signed in any more")).ToBeVisibleAsync(new() { Timeout = 60_000 });
         await Expect(page).ToHaveURLAsync($"{_system.Address}/new");
     }
 

@@ -44,6 +44,15 @@ jobs:
 
   # Everything together, with real browsers. On its own, because the image with the browsers is large.
   system:
+    # In two parts beside each other, because the runners are small.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: app
+            tests: FullyQualifiedName!~LoginTests&FullyQualifiedName!~GalleryTests
+          - part: login
+            tests: FullyQualifiedName~LoginTests|FullyQualifiedName~GalleryTests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -68,14 +77,14 @@ jobs:
           wait
 
       - name: Test
-        run: dotnet test tests/CloudAgent.System.Tests --configuration Release --no-build --nologo
+        run: dotnet test tests/CloudAgent.System.Tests --configuration Release --no-build --nologo --filter "${{ matrix.tests }}"
         env:
           SCREENSHOTS: ${{ runner.temp }}/screenshots
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}
           path: ${{ runner.temp }}/screenshots
           retention-days: 14
 
