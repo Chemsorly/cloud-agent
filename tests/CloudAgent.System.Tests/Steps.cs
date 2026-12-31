@@ -7,7 +7,8 @@ namespace CloudAgent.System.Tests;
 /// <summary>What the tests with real runners do again and again.</summary>
 internal static class Steps
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    // On a small machine a start of many runners at once takes long. Being slow is no mistake here, only waiting in vain is.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
     public static async Task<Prompt> PromptAsync(this TestSession session, string text)
     {

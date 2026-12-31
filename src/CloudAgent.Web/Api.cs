@@ -133,7 +133,7 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         request.SetBrowserResponseStreamingEnabled(true);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, silence.Token);
         version.Compare(response);
-        await signIn.CheckAsync(response);
+        signIn.Check(response);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(silence.Token);
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(silence.Token))
@@ -179,7 +179,7 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         request.Headers.Add(Routes.OwnHeader, "1");
         var response = await http.SendAsync(request, ct);
         version.Compare(response);
-        await signIn.CheckAsync(response);
+        signIn.Check(response);
         return response;
     }
 }

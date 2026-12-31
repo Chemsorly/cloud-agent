@@ -1,46 +1,38 @@
 using System.Net;
 using CloudAgent.Contracts;
 using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 
 namespace CloudAgent.Web;
 
-/// <summary>Leads to the login when a call was refused, and back to the same page. Unsent texts are kept in the browser.</summary>
-public sealed class SignIn(IJSRuntime js, NavigationManager navigation)
+/// <summary>Knows from the answers of the API whether somebody is signed in. Unsent texts are kept in the browser.</summary>
+public sealed class SignIn(NavigationManager navigation)
 {
-    private bool _isSignedIn;
+    /// <summary>Null until the first answer.</summary>
+    public bool? IsSignedIn { get; private set; }
 
-    /// <summary>It didn't help, somebody has to look.</summary>
-    public bool IsNeeded { get; private set; }
+    /// <summary>It was fine when the page was opened.</summary>
+    public bool HasEnded { get; private set; }
 
+    /// <summary>Leads to the login, and back to the same page.</summary>
     public string Address => $"{Routes.Login}?to=/{Uri.EscapeDataString(navigation.ToBaseRelativePath(navigation.Uri))}";
 
     public event Action? Changed;
 
-    public async Task CheckAsync(HttpResponseMessage response)
+    public void Check(HttpResponseMessage response)
     {
-        if (response.StatusCode != HttpStatusCode.Unauthorized)
+        if (response.StatusCode != HttpStatusCode.Unauthorized && !response.IsSuccessStatusCode)
+            return;
+        var isSignedIn = response.IsSuccessStatusCode;
+        if (isSignedIn == IsSignedIn)
+            return;
+        if (isSignedIn && IsSignedIn == false)
         {
-            if (!_isSignedIn)
-                await CallAsync("cloudAgent.signedIn");
-            _isSignedIn = true;
+            // Somebody signed in again in another tab.
+            navigation.Refresh(forceReload: true);
+            return;
         }
-        else if (!IsNeeded && !await CallAsync("cloudAgent.signIn", Address))
-        {
-            IsNeeded = true;
-            Changed?.Invoke();
-        }
-    }
-
-    private async Task<bool> CallAsync(string function, params object[] values)
-    {
-        try
-        {
-            return await js.InvokeAsync<bool>(function, values);
-        }
-        catch (JSException)
-        {
-            return false;
-        }
+        HasEnded = IsSignedIn == true;
+        IsSignedIn = isSignedIn;
+        Changed?.Invoke();
     }
 }

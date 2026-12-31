@@ -7,15 +7,18 @@
 {
     <p class="update" role="status">There is a new version. <button class="link" @onclick="() => Navigation.Refresh(forceReload: true)">Reload</button></p>
 }
-@if (SignIn.IsNeeded)
+@if (SignIn.IsSignedIn == false)
 {
-    <p class="update" role="status">You are not signed in any more. <a class="link" href="@SignIn.Address" target="_top">Sign in</a></p>
+    <LayoutView Layout="typeof(EmptyLayout)"><Welcome /></LayoutView>
 }
-<Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
-    <Found Context="page">
-        <RouteView RouteData="page" DefaultLayout="typeof(MainLayout)" />
-    </Found>
-</Router>
+else
+{
+    <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="page">
+            <RouteView RouteData="page" DefaultLayout="typeof(MainLayout)" />
+        </Found>
+    </Router>
+}
 
 @code {
     protected override void OnInitialized()

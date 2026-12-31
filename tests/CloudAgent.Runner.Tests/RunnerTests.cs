@@ -17,7 +17,8 @@ public sealed class TurnTests
 
         Assert.Equal(prompt, log.OfType<TurnStarted>().Single().Prompt);
         Assert.Equal([ToolState.Running, ToolState.Done], log.OfType<ToolCall>().Select(t => t.State));
-        Assert.Equal(new TurnEnded(TurnEnd.Done), log[^1]);
+        // How full the drive is can change at any time.
+        Assert.Equal(new TurnEnded(TurnEnd.Done), log.Last(e => e is not DriveUsed));
         Assert.Equal(["small", "big"], log.OfType<Account>().Last().Models!.Select(m => m.Id));
         Assert.Contains("bypassPermissions", File.ReadAllText(Path.Combine(runner.Drive, "home/.claude/settings.json")));
     }
