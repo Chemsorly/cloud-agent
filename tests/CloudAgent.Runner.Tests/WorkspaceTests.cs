@@ -44,6 +44,19 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public async Task An_archive_has_no_names_that_lead_out_of_a_folder_on_Windows()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        // Normal characters on Linux.
+        Directory.CreateDirectory(Path.Combine(workspace, @"..\up"));
+        File.WriteAllText(Path.Combine(workspace, @"..\up", @"..\..\start.bat"), "");
+
+        using var archive = new ZipArchive(await (await GetAsync(runner, Routes.WorkspaceArchive, "")).Content.ReadAsStreamAsync());
+        Assert.Equal(".._up/.._.._start.bat", Assert.Single(archive.Entries).FullName);
+    }
+
+    [Fact]
     public async Task Nothing_leads_out_of_the_workspace()
     {
         var (runner, workspace) = await StartAsync();

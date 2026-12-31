@@ -58,6 +58,8 @@ internal static class Login
                 oidc.ClientSecret = settings.ClientSecret;
                 oidc.ResponseType = OpenIdConnectResponseType.Code;
                 oidc.ResponseMode = OpenIdConnectResponseMode.Query;
+                // Not used, and any other site could sign people out with it.
+                oidc.RemoteSignOutPath = default;
                 oidc.CorrelationCookie.SameSite = SameSiteMode.Lax;
                 oidc.NonceCookie.SameSite = SameSiteMode.Lax;
                 oidc.MapInboundClaims = false;
@@ -97,6 +99,21 @@ internal static class Login
                     }
                 };
             });
+    }
+
+    /// <summary>
+    /// The login server only ever sends the browser back with a GET. The library would also read a large form, from anybody.
+    /// </summary>
+    public static void UseLogin(this WebApplication app)
+    {
+        app.Use((context, next) =>
+        {
+            if (context.Request.Path != "/signin-oidc" || HttpMethods.IsGet(context.Request.Method))
+                return next(context);
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return Task.CompletedTask;
+        });
+        app.UseAuthentication();
     }
 
     /// <summary>Calls get a plain 401. Only this address leads to the login server.</summary>

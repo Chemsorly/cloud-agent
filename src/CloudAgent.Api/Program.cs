@@ -43,7 +43,7 @@ await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
 
 app.UsePublicAddress(settings);
 app.UseHeaders();
-app.UseAuthentication();
+app.UseLogin();
 app.UseMiddleware<AccessCheck>();
 app.MapBrowser();
 app.MapRunner();

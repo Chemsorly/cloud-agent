@@ -69,6 +69,14 @@ public sealed class AccessTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task The_way_back_from_the_login_reads_no_form()
+    {
+        using var client = api.Replicas[0].Browser(null);
+        var answer = await client.PostAsync("/signin-oidc", new FormUrlEncodedContent([KeyValuePair.Create("state", "x")]));
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, answer.StatusCode);
+    }
+
+    [Fact]
     public void Every_endpoint_says_who_may_call_it() => Assert.All(Endpoints(), e => Assert.NotNull(e.Caller));
 
     [Fact]

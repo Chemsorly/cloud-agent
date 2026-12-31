@@ -123,6 +123,18 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
         await Expect(page.GetByLabel("Password", new() { Exact = true })).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task A_link_from_another_site_signs_nobody_out()
+    {
+        var page = await OpenAsync("/new", "alice");
+        await Expect(page.GetByLabel("Task")).ToBeVisibleAsync();
+        // As a page of its own site. The browser then doesn't send our cookie, but an answer could delete it.
+        await page.GotoAsync($"data:text/html,<a href='{_system.Address}/signout-oidc'>Look at this</a>");
+        await page.GetByText("Look at this").ClickAsync();
+        await page.WaitForURLAsync($"{_system.Address}/signout-oidc");
+        Assert.Equal(200, (await page.APIRequest.GetAsync($"{_system.Address}{Routes.Sessions}")).Status);
+    }
+
     [Theory, InlineData("//example.com"), InlineData("/\\example.com"), InlineData("https://example.com"), InlineData("")]
     public async Task The_login_never_leads_to_another_site(string to)
     {
