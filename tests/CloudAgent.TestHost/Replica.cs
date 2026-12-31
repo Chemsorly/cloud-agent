@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -21,10 +22,13 @@ public sealed class Replica : WebApplicationFactory<Program>
     private static int _lastPort = Random.Shared.Next(20_000, 30_000);
 
     private readonly string _postgres;
+    private readonly IReadOnlyDictionary<string, string> _settings;
 
-    public Replica(string postgres)
+    /// <param name="settings">More settings, or other values.</param>
+    public Replica(string postgres, IReadOnlyDictionary<string, string>? settings = null)
     {
         _postgres = postgres;
+        _settings = settings ?? new Dictionary<string, string>();
         UseKestrel();
         StartServer();
     }
@@ -34,11 +38,14 @@ public sealed class Replica : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseContentRoot(AppContext.BaseDirectory);
         builder.UseSetting("Postgres", _postgres);
         builder.UseSetting("PublicPort", $"{PublicPort}");
         builder.UseSetting("InternalPort", $"{InternalPort}");
         builder.UseSetting("MasterKey", MasterKey);
         builder.UseSetting("ControllerKey", ControllerKey);
+        foreach (var (name, value) in _settings)
+            builder.UseSetting(name, value);
         builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
         builder.ConfigureTestServices(services => services
             .AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestLogin>("Test", null));
@@ -65,14 +72,18 @@ public sealed class Replica : WebApplicationFactory<Program>
 
 /// <summary>Stands in for the login: whoever the header names is signed in.</summary>
 public sealed class TestLogin(
-    IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, IConfiguration configuration)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string Header = "X-Test-User";
 
+    /// <summary>A setting: the user of all requests without the header.</summary>
+    public const string EverybodyIs = "TestUser";
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (Request.Headers[Header].ToString() is not { Length: > 0 } user)
+        if ((Request.Headers.TryGetValue(Header, out var name) ? name.ToString() : configuration[EverybodyIs])
+            is not { Length: > 0 } user)
             return Task.FromResult(AuthenticateResult.NoResult());
         var identity = new ClaimsIdentity([new Claim("iss", "https://login.test"), new Claim("sub", user)], Scheme.Name);
         return Task.FromResult(AuthenticateResult.Success(

@@ -8,5 +8,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CloudAgent.Api/CloudAgent.Api.csproj" />
+    <ProjectReference Include="../../src/CloudAgent.Controller/CloudAgent.Controller.csproj" />
+    <!-- Only started, never called. -->
+    <ProjectReference Include="../../src/CloudAgent.Runner/CloudAgent.Runner.csproj" Aliases="Runner" />
+    <ProjectReference Include="../CloudAgent.FakeAgent/CloudAgent.FakeAgent.csproj" Aliases="FakeAgent" />
   </ItemGroup>
 </Project>

@@ -13,6 +13,8 @@
     <Project Path="tests/CloudAgent.Acp.Tests/CloudAgent.Acp.Tests.csproj" />
     <Project Path="tests/CloudAgent.Api.Tests/CloudAgent.Api.Tests.csproj" />
     <Project Path="tests/CloudAgent.Chat.Tests/CloudAgent.Chat.Tests.csproj" />
+    <Project Path="tests/CloudAgent.Controller.Tests/CloudAgent.Controller.Tests.csproj" />
+    <Project Path="tests/CloudAgent.Local/CloudAgent.Local.csproj" />
     <Project Path="tests/CloudAgent.Contracts.Tests/CloudAgent.Contracts.Tests.csproj" />
     <Project Path="tests/CloudAgent.FakeAgent/CloudAgent.FakeAgent.csproj" />
     <Project Path="tests/CloudAgent.Runner.Tests/CloudAgent.Runner.Tests.csproj" />

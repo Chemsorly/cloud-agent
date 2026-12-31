@@ -14,6 +14,7 @@
     <ProjectReference Include="../CloudAgent.FakeAgent/CloudAgent.FakeAgent.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../CloudAgent.TestHost/RunnerProgram.cs" />
     <Content Include="../acp-messages/**/*.jsonl" LinkBase="acp-messages" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using CloudAgent.Contracts;
+using CloudAgent.TestHost;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,7 @@ namespace CloudAgent.Runner.Tests;
 internal sealed class RunnerProcess : IAsyncDisposable
 {
     public const string Key = "key-of-the-session-0123456789";
-    public const string AgentToken = "token-of-the-agent-0123456789";
+    public const string AgentToken = RunnerProgram.AgentToken;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static int _lastPort = Random.Shared.Next(30_000, 31_500);
 
@@ -122,31 +123,8 @@ internal sealed class RunnerProcess : IAsyncDisposable
 
     public void LoseAnswers(int count) => Interlocked.Exchange(ref _loseAnswers, count);
 
-    public void StartProcess()
-    {
-        var runner = Path.Combine(AppContext.BaseDirectory, "cloud-agent-runner.dll");
-        // Like in the pod: a normal user. Root could read everything anyway.
-        var info = Environment.IsPrivilegedProcess
-            ? new ProcessStartInfo("setpriv", ["--reuid=1000", "--regid=1000", "--clear-groups", "dotnet", runner])
-            : new ProcessStartInfo("dotnet", [runner]);
-        if (Environment.IsPrivilegedProcess)
-            File.SetUnixFileMode(Drive, (UnixFileMode)0b111_111_111);
-        info.WorkingDirectory = Drive;
-        info.RedirectStandardOutput = info.RedirectStandardError = true;
-        foreach (var (name, value) in new Dictionary<string, string>
-                 {
-                     ["SESSION_ID"] = $"{Session}", ["API_URL"] = $"http://localhost:{_apiPort}", ["RUNNER_KEY"] = Key,
-                     ["AGENT_COMMAND"] = $"dotnet {Path.Combine(AppContext.BaseDirectory, "CloudAgent.FakeAgent.dll")}",
-                     ["DRIVE"] = Drive, ["RUNNER_PORT"] = $"{_port}", ["CLAUDE_CODE_OAUTH_TOKEN"] = AgentToken,
-                     ["DOTNET_EnableDiagnostics"] = "0"
-                 })
-            info.Environment[name] = value;
-        _process = Process.Start(info)!;
-        _process.OutputDataReceived += (_, e) => _output.Enqueue(e.Data ?? "");
-        _process.ErrorDataReceived += (_, e) => _output.Enqueue(e.Data ?? "");
-        _process.BeginOutputReadLine();
-        _process.BeginErrorReadLine();
-    }
+    public void StartProcess() =>
+        _process = RunnerProgram.Start(Session, $"http://localhost:{_apiPort}", Key, Drive, _port, _output.Enqueue);
 
     /// <summary>Everything the agent has said.</summary>
     public static string Text(IEnumerable<EventData> log) => string.Concat(log.OfType<AgentText>().Select(t => t.Text));
@@ -161,8 +139,8 @@ internal sealed class RunnerProcess : IAsyncDisposable
     /// <summary>With SIGTERM, like Kubernetes.</summary>
     public async Task<int> EndAsync()
     {
-        using var kill = Process.Start("kill", $"{_process!.Id}");
-        await _process.WaitForExitAsync().WaitAsync(Timeout);
+        RunnerProgram.AskToEnd(_process!);
+        await _process!.WaitForExitAsync().WaitAsync(Timeout);
         return _process.ExitCode;
     }
 

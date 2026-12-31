@@ -6,12 +6,14 @@ namespace CloudAgent.Api;
 /// <summary>What the runner reports, and what it gets to do. The runner has shown the key of the session.</summary>
 internal sealed class RunnerStore(NpgsqlDataSource database)
 {
-    /// <returns>Null when there is no such session.</returns>
-    public async Task<RunnerSession?> StartAsync(Guid id, RunnerStart start, CancellationToken ct)
+    /// <returns><see cref="Outcome.Conflict"/> when the session is asleep, and the pod about to be deleted.</returns>
+    public async Task<(Outcome, RunnerSession?)> StartAsync(Guid id, RunnerStart start, CancellationToken ct)
     {
         await using var session = await LockedSession.OpenAsync(database, id, owner: null, ct);
         if (session is null)
-            return null;
+            return (Outcome.NotFound, null);
+        if (!session.Awake)
+            return (Outcome.Conflict, null);
 
         // The same start again only means that our answer got lost.
         if (session.RunnerStart != start.StartId)
@@ -21,8 +23,8 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
             session.RunnerBatch = 0;
             await session.SaveAsync(ct);
         }
-        return new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
-            session.Model is { } model ? new ModelChoice(model, session.Effort) : null);
+        return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
+            session.Model is { } model ? new ModelChoice(model, session.Effort) : null));
     }
 
     /// <returns><see cref="Outcome.Conflict"/> when another start of the runner has taken over.</returns>
@@ -57,6 +59,8 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
             await session.Connection.ExecuteAsync(
                 "update inbox set state = 'done' where session = $1 and id = any($2) and state = 'waiting'",
                 [id, handled.ToArray()], ct);
+        if (batch.Events.Select(e => e.Read()).OfType<TurnEnded>().Any(e => e.Reason == TurnEnd.Interrupted))
+            await session.RescueAnswersAsync(ct);
 
         session.RunnerBatch = batch.Number;
         session.Active = batch.Events.Count > 0 || batch.Draft.Count > 0;
@@ -87,8 +91,10 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
                 session.LastTurn = entry.Turn ?? session.LastTurn;
                 break;
 
-            case TurnEnded:
-                await session.DismissAskingsAsync(ct);
+            case TurnEnded ended:
+                // After an interruption a question can still be answered.
+                if (ended.Reason != TurnEnd.Interrupted)
+                    await session.DismissAskingsAsync(ct);
                 await session.CloseTurnAsync(ct);
                 break;
 

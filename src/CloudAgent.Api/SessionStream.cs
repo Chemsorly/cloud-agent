@@ -7,7 +7,7 @@ using Npgsql;
 namespace CloudAgent.Api;
 
 /// <summary>Follows one session for one browser.</summary>
-internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news, IHostApplicationLifetime lifetime)
+internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news, SessionStore sessions, IHostApplicationLifetime lifetime)
 {
     private const int MostEvents = 500;
 
@@ -76,7 +76,7 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
     {
         await using var connection = await database.OpenConnectionAsync(ct);
         await using var moment = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        if (await SessionStore.ReadAsync(connection, "id = $1 and owner = $2", [session, owner.Id], ct) is not [var info])
+        if (await sessions.ReadAsync(connection, "id = $1 and owner = $2", [session, owner.Id], ct) is not [var info])
             return null;
         var events = await connection.QueryAsync(
             "select seq, time, turn, type, data from events where session = $1 and seq > $2 order by seq limit $3",

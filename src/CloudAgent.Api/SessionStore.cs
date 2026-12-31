@@ -93,7 +93,10 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         {
             State = answer.Fields is null ? AskingState.Dismissed : AskingState.Answered, Answers = answer.Fields
         });
-        await AddToInboxAsync(session, new InboxItem(0, InboxKind.Answer, Answer: answer), ct);
+        if (turn is not null && turn == session.OpenTurn)
+            await AddToInboxAsync(session, new InboxItem(0, InboxKind.Answer, Answer: answer), ct);
+        else
+            await session.AddAnswerAsPromptAsync(asking, answer, ct);
         session.Active = true;
         await session.SaveAsync(ct);
         _ = runners.LookAsync(id);
@@ -132,7 +135,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         session.Connection.ExecuteAsync("insert into inbox (session, kind, item) values ($1, $2, $3::json)",
             [session.Id, item.Kind.ToString(), Sql.ToJson(item)], ct);
 
-    internal static Task<List<SessionInfo>> ReadAsync(
+    internal Task<List<SessionInfo>> ReadAsync(
         NpgsqlConnection connection, string condition, object?[] values, CancellationToken ct) => connection.QueryAsync(
         $"""
          select *, (select json_agg(item order by id) from inbox
@@ -142,12 +145,18 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<Guid>("id"), row.Get<string>("agent")!, State(row), row.Get<DateTimeOffset>("last_activity"),
             row.Get<long>("last_seq"), row.Get<long>("seen_seq"), row.Json<Machine>("machine"), row.Get<string>("name"),
             row.Get<string>("model") is { } model ? new ModelChoice(model, row.Get<string>("effort")) : null,
-            Waiting: row.Get<string>("waiting") is null
-                ? null
-                : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)]), ct);
+            AwakeUntil(row),
+            row.Get<string>("waiting") is null ? null : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)],
+            row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
+            row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null), ct);
+
+    private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
+        ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime
+        : null;
 
     private static SessionState State(NpgsqlDataReader row) =>
         !row.Get<bool>("awake") ? SessionState.Asleep
+        : row.Get<string>("pod_state") == nameof(PodState.CantStart) ? SessionState.CantStart
         : row.Get<Guid?>("runner_start") is null ? SessionState.Starting
         : row.Get<string[]>("open_askings") is { Length: > 0 } ? SessionState.WaitingForYou
         : row.Get<int?>("open_turn") is not null ? SessionState.Working

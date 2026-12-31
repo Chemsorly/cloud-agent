@@ -18,6 +18,12 @@ internal sealed class ApiSettings
 
     public required string ControllerKey { get; init; }
 
+    /// <summary>A session without activity falls asleep after this time.</summary>
+    public TimeSpan IdleTime { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>The same for a pod with an outdated image, so old runners don't stay around for days.</summary>
+    public TimeSpan IdleTimeOutdated { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>For a new session without a choice of its own.</summary>
     public Machine DefaultMachine { get; init; } = new(0.25m, 2, 1024, 4096, 5, Root: false);
 
