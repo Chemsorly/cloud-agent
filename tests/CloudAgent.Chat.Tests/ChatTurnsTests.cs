@@ -44,6 +44,17 @@ public sealed class ChatTurnsTests
     }
 
     [Fact]
+    public void Work_after_the_end_leaves_the_result_where_it_is()
+    {
+        Add(1, Prompt(), Call("1"), Call("2"), Call("3"), Call("4"), new AgentText("a", "Result"), new TurnEnded(TurnEnd.Done));
+        // Without the number of a turn.
+        _log.Add(new EventData[] { Call("5"), new AgentText("b", "The background command is done") }
+            .Select(e => new SessionEvent(++_seq, DateTimeOffset.UnixEpoch.AddSeconds(_seq), null, e.Type, e.ToJson())), null);
+        var turn = _turns.From(_log.Items).Single();
+        Assert.Equal(("steps:4", "text steps:1 text"), (Shape(turn.Work), Shape(turn.Parts)));
+    }
+
+    [Fact]
     public void Steps_of_a_subagent_are_inside_of_it()
     {
         var turn = Add(1, Prompt(), Call("s", ToolKind.Subagent), Call("a", parent: "s"), Call("b", parent: "s"), Call("lost", parent: "unknown"))[0];

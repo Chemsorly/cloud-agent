@@ -73,6 +73,7 @@ public sealed class ChatTurns
 
         var parts = new List<TurnPart>();
         var steps = new List<ChatStep>();
+        int? atEnd = null;
         void EndSteps()
         {
             if (steps.Count > 0)
@@ -83,7 +84,11 @@ public sealed class ChatTurns
         foreach (var item in items)
             switch (item.Data)
             {
-                case TurnStarted or TurnEnded:
+                case TurnStarted:
+                    break;
+                case TurnEnded:
+                    EndSteps();
+                    atEnd ??= parts.Count;
                     break;
                 case ToolCall { ParentId: { } parent } when ids.Contains(parent):
                     break;
@@ -104,8 +109,10 @@ public sealed class ChatTurns
         var end = items.LastOrDefault(i => i.Data is TurnEnded);
         // After a turn that went wrong, the last steps say most. They fold when something new has begun.
         var isOver = end is not null && (!isLast || end.Data is TurnEnded { Reason: TurnEnd.Done });
-        var last = parts.FindLastIndex(p => p is StepsPart);
-        var isWorth = parts.OfType<StepsPart>().Sum(p => p.Steps.Count) >= WorthFolding;
+        // What comes later, for example from a command in the background, must not take the result with it.
+        var work = parts[..(atEnd ?? parts.Count)];
+        var last = work.FindLastIndex(p => p is StepsPart);
+        var isWorth = work.OfType<StepsPart>().Sum(p => p.Steps.Count) >= WorthFolding;
         var fold = isOver && isWorth ? last + 1 : 0;
         return new ChatTurn(key, items.FirstOrDefault(i => i.Data is TurnStarted), parts[..fold], parts[fold..], end,
             items.Max(i => i.Seq));
