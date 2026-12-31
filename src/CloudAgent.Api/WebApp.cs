@@ -19,10 +19,12 @@ internal static partial class WebApp
     {
         if (settings.PublicAddress is not { } address)
             return;
+        // Without the port when it is the usual one: login servers compare the address letter by letter.
+        var host = new HostString(address.Authority);
         app.Use((context, next) =>
         {
             context.Request.Scheme = address.Scheme;
-            context.Request.Host = HostString.FromUriComponent(address);
+            context.Request.Host = host;
             return next(context);
         });
     }

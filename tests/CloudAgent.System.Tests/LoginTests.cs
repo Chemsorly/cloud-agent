@@ -1,5 +1,6 @@
 using System.Net;
 using CloudAgent.Contracts;
+using CloudAgent.TestHost;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -107,6 +108,17 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     {
         var page = await OpenAsync($"{Routes.Login}?to={Uri.EscapeDataString(to)}", "alice");
         await Expect(page).ToHaveURLAsync($"{_system.Address}/");
+    }
+
+    /// <summary>The login server knows only the first address, exactly as a guide would have it entered.</summary>
+    [Theory, InlineData("https://agents.example.com", "/protocol/openid-connect/auth"), InlineData("https://unknown.example.com", "/no-access?failed=true")]
+    public async Task The_login_server_gets_the_public_address_as_it_is_written(string address, string leadsTo)
+    {
+        await using var replica = new Replica(_system.Postgres, new Dictionary<string, string>(server.Settings) { ["PublicAddress"] = address });
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var answer = await client.GetAsync($"http://localhost:{replica.PublicPort}{Routes.Login}");
+        Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
+        Assert.Contains(leadsTo, answer.Headers.Location!.ToString());
     }
 
     [Fact]
