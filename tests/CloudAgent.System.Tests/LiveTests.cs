@@ -22,16 +22,16 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         var first = await OpenAsync(session, browser, phone);
         await session.BeginTurnAsync();
         await session.SendAsync(session.Batch() with { Draft = [Draft(new AgentText("m1", "Half an"))] });
-        await Expect(first.Locator("main .text")).ToHaveTextAsync("Half an");
+        await Expect(first.Locator(".say")).ToHaveTextAsync("Half an");
 
         var second = await OpenAsync(session);
-        await Expect(second.Locator("main .text")).ToHaveTextAsync("Half an");
+        await Expect(second.Locator(".say")).ToHaveTextAsync("Half an");
 
         await session.SendAsync(session.Batch(Event(1, new AgentText("m1", "Half an answer, now whole")), Event(1, new TurnEnded(TurnEnd.Done))));
         foreach (var page in new[] { first, second })
         {
-            await Expect(page.Locator("main .text")).ToHaveTextAsync("Half an answer, now whole");
-            await Expect(page.Locator("main p")).ToHaveCountAsync(3);
+            await Expect(page.Locator(".say")).ToHaveTextAsync("Half an answer, now whole");
+            await Expect(page.Locator(".me")).ToHaveCountAsync(1);
             await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Ready");
         }
     }
@@ -54,7 +54,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         }
 
         foreach (var page in pages)
-            await Expect(page.Locator("main .text")).ToHaveTextAsync(["before 1", "after 2", "before 3", "after 4"]);
+            await Expect(page.Locator(".say")).ToHaveTextAsync(["before 1", "after 2", "before 3", "after 4"]);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         await session.SendAsync(Event(1, new AgentText("m1", "while you were away")));
         await page.Context.SetOfflineAsync(false);
 
-        await Expect(page.Locator("main .text")).ToHaveTextAsync("while you were away");
+        await Expect(page.Locator(".say")).ToHaveTextAsync("while you were away");
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         var prompt = (await session.InboxAsync()).Single().Prompt!;
         await session.SendAsync(Event(1, new TurnEnded(TurnEnd.Done)), Event(2, new TurnStarted(prompt)));
         await Expect(page.Locator(".waiting")).ToHaveCountAsync(0);
-        await Expect(page.Locator("main p").Last).ToHaveTextAsync("And then?");
+        await Expect(page.Locator(".me").Last).ToHaveTextAsync("And then?");
     }
 
     [Fact]

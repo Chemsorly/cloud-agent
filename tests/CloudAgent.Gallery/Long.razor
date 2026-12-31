@@ -1,0 +1,22 @@
+@page "/long"
+
+<div class="long"><ChatView Log="_log" OnOlder="LoadOlder" /></div>
+<button id="more" style="position:fixed;top:0;left:0;z-index:9" @onclick="Add">Add</button>
+
+@code {
+    // 2,000 entries, of which the newest are loaded first, as in the app.
+    private const int Page = 300;
+    private readonly List<SessionEvent> _all = Samples.Long(2000);
+    private readonly ChatLog _log = new();
+
+    protected override void OnInitialized() => _log.Add(_all.TakeLast(Page), null);
+
+    private async Task LoadOlder()
+    {
+        await Task.Delay(50);
+        _log.AddOlder([.. _all.Where(e => e.Seq < _log.FirstSeq).TakeLast(Page)]);
+    }
+
+    private void Add() => _log.Add([new SessionEvent(_log.LastSeq + 1, DateTimeOffset.UtcNow, 9999, "text",
+        new AgentText($"n{_log.LastSeq}", "Something new at the end.").ToJson())], null);
+}

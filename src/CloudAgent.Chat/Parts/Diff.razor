@@ -1,0 +1,19 @@
+@if (ShowsPath)
+{
+    <p class="cut">@Of.Path</p>
+}
+<div class="out diff" tabindex="0" role="group" aria-label="@($"Changes in {Of.Path}")">
+    @foreach (var line in LineDiff.Of(Of.OldText, Of.NewText, Of.Line))
+    {
+        <div class="@(line.Change switch { LineChange.Added => "a", LineChange.Removed => "d", _ => null })"><span class="no">@line.Number</span><span class="sign">@(line.Change switch { LineChange.Added => "+", LineChange.Removed => "−", _ => " " })</span>@line.Text</div>
+    }
+</div>
+@if (Of.Cut == true)
+{
+    <p class="cut">The change was longer than what is kept here.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public required FileDiff Of { get; set; }
+    [Parameter] public bool ShowsPath { get; set; }
+}

@@ -1,0 +1,9 @@
+@page "/"
+
+@foreach (var (name, log) in Samples.All)
+{
+    <section class="sample" data-sample="@name">
+        <h2>@name</h2>
+        <ChatView Log="log" />
+    </section>
+}

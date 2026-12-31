@@ -1,0 +1,25 @@
+@implements IDisposable
+@Words.Of(DateTimeOffset.UtcNow - Since)
+
+@code {
+    /// <summary>Agents show no output until a command ends, so the clock is the sign that something happens.</summary>
+    [Parameter, EditorRequired] public DateTimeOffset Since { get; set; }
+
+    private PeriodicTimer? _timer;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        _ = RunAsync(_timer);
+    }
+
+    private async Task RunAsync(PeriodicTimer timer)
+    {
+        while (await timer.WaitForNextTickAsync())
+            await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

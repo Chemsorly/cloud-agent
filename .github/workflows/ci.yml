@@ -69,6 +69,15 @@ jobs:
 
       - name: Test
         run: dotnet test tests/CloudAgent.System.Tests --configuration Release --no-build --nologo
+        env:
+          SCREENSHOTS: ${{ runner.temp }}/screenshots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 14
 
   # The chart and the real images on a small Kubernetes in a container.
   cluster:

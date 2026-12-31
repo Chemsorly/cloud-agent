@@ -1,0 +1,10 @@
+<div class="steps">
+    @foreach (var step in List)
+    {
+        <Step @key="step.Item.Key" Of="step" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required IReadOnlyList<ChatStep> List { get; set; }
+}

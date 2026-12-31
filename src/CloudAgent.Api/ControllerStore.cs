@@ -7,7 +7,7 @@ namespace CloudAgent.Api;
 /// Postgres decides which sessions are awake, the cluster follows. The rules are here, and they run whenever the Controller asks.
 /// The Controller knows nothing about turns.
 /// </summary>
-internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys keys, ApiSettings settings)
+internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys keys, ApiSettings settings, RunnerCaller runners)
 {
     public async Task<ControllerPlan> CompareAsync(ControllerReport report, CancellationToken ct)
     {
@@ -73,8 +73,12 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         session.PodState = now.Pod;
         session.PodProblem = now.Problem;
         session.PodDetail = now.Detail;
+        var canBeCalled = session.RunnerUrl is null && UrlOf(now) is not null;
         session.RunnerUrl = UrlOf(now);
         await session.SaveAsync(ct);
+        // Nobody could tell it about what has arrived since its start.
+        if (canBeCalled)
+            _ = runners.LookAsync(now.SessionId);
     }
 
     private async Task<List<Known>> ReadAsync(CancellationToken ct)

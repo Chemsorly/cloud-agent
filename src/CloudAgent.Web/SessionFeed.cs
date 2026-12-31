@@ -59,6 +59,19 @@ public sealed class SessionFeed(Api api, Wakeups wakeups, Guid session) : IDispo
         }
     }
 
+    /// <summary>A failure doesn't matter: scrolling tries again.</summary>
+    public async Task LoadOlderAsync()
+    {
+        try
+        {
+            Log.AddOlder((await api.ReadBeforeAsync(session, Log.FirstSeq)).Events);
+        }
+        catch (HttpRequestException)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+    }
+
     public void Dispose()
     {
         wakeups.Awake -= ConnectAgain;

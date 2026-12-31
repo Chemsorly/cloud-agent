@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
 using CloudAgent.Contracts;
@@ -117,5 +118,29 @@ public sealed class ChatLogTests(ApiFixture api)
         Assert.Equal(["session"], (await session.LogAsync()).Select(e => e.Type));
         var info = await session.InfoAsync();
         Assert.Equal(("Typo", new ModelChoice("haiku", "high")), (info.Name, info.Model));
+    }
+
+    [Fact]
+    public async Task A_long_history_begins_with_the_newest_entries_and_older_ones_come_on_request()
+    {
+        var session = await api.NewSessionAsync();
+        await session.BeginTurnAsync();
+        for (var i = 0; i < 4; i++)
+            await session.SendAsync([.. Enumerable.Range(0, 200).Select(n => Event(1, new AgentText($"{i} {n}", "Text")))]);
+
+        using var stream = await session.Browser.GetStreamAsync(Routes.For(Routes.Stream, session.Id));
+        var first = System.Net.ServerSentEvents.SseParser.Create(stream).EnumerateAsync().GetAsyncEnumerator();
+        await first.MoveNextAsync();
+        var part = System.Text.Json.JsonSerializer.Deserialize<StreamPart>(first.Current.Data, ContractJson.Options)!;
+        Assert.Equal((300, 502, 801), (part.Events.Count, part.Events[0].Seq, part.Events[^1].Seq));
+
+        async Task<(int, long?)> BeforeAsync(long seq)
+        {
+            var page = await session.Browser.GetFromJsonAsync<EventPage>($"{Routes.For(Routes.Events, session.Id)}?before={seq}", ContractJson.Options);
+            return (page!.Events.Count, page.Events.FirstOrDefault()?.Seq);
+        }
+        Assert.Equal((300, 202L), await BeforeAsync(502));
+        Assert.Equal((201, 1L), await BeforeAsync(202));
+        Assert.Equal((0, null), await BeforeAsync(1));
     }
 }
