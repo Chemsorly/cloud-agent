@@ -4,7 +4,7 @@
         <Icon Name="question" />
         <div>
             <p class="muted">@Of.Text</p>
-            <p><b>@(Of.State == AskingState.Answered ? "Your answer:" : "Not answered")</b> @Answered()</p>
+            <p><b>@(Of.State == AskingState.Answered ? "Your answer: " : "")</b>@Words.Of(Of)</p>
         </div>
     </div>
 }
@@ -105,11 +105,4 @@ else
             _isSending = false;
         }
     }
-
-    private string Answered() => string.Join("; ", (Of.Answers ?? []).Select(a =>
-    {
-        var choices = Of.Fields.FirstOrDefault(f => f.Id == a.FieldId)?.Choices ?? [];
-        return string.Join(", ", a.Values.Select(v => choices.FirstOrDefault(c => c.Value == v)?.Label ?? v)
-            .Append(a.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
-    }));
 }

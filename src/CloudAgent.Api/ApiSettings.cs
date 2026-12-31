@@ -37,6 +37,12 @@ internal sealed class ApiSettings
     /// <summary>For a new session without a choice of its own.</summary>
     public Machine DefaultMachine { get; init; } = new(0.25m, 2, 1024, 4096, 5, Root: false);
 
+    /// <summary>The most a session may get. The Controller has the same.</summary>
+    public Machine Limit { get; init; } = new(4, 4, 8192, 8192, 20, Root: false);
+
+    /// <summary>What a session can be started with. The Controller knows the image of each.</summary>
+    public IReadOnlyList<string> Agents { get; init; } = [];
+
     public static ApiSettings From(IConfiguration configuration)
     {
         var settings = configuration.Get<ApiSettings>()!;
@@ -50,6 +56,8 @@ internal sealed class ApiSettings
                 throw new InvalidOperationException($"The setting {name} is missing.");
         if (settings.MasterKey.Length < 32)
             throw new InvalidOperationException($"The setting {nameof(MasterKey)} needs at least 32 characters.");
+        if (settings.Agents.Count == 0)
+            throw new InvalidOperationException($"The setting {nameof(Agents)} is missing.");
         return settings;
     }
 }

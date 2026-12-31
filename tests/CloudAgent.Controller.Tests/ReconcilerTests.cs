@@ -78,7 +78,7 @@ public sealed class ReconcilerTests : HttpMessageHandler, ICluster
         await RunAsync(WantedState.Awake, null);
         var seen = Assert.Single(_report!.Sessions);
         Assert.Equal((_session, PodState.CantStart, PodProblem.Other), (seen.SessionId, seen.Pod, seen.Problem));
-        Assert.Contains("more than this installation allows", seen.Detail);
+        Assert.Contains("memory", seen.Detail);
 
         await RunAsync(WantedState.Awake, PodState.Ready);
         await RunAsync(WantedState.Awake, PodState.Ready);

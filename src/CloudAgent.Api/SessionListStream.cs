@@ -17,6 +17,7 @@ internal sealed class SessionListStream(SessionStore sessions, SessionNews news,
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
         using var subscription = news.Subscribe(null);
         var known = new Dictionary<Guid, string>();
+        string? knownOffer = null;
         for (var isFirst = true; ; isFirst = false)
         {
             SessionListPart part;
@@ -31,13 +32,16 @@ internal sealed class SessionListStream(SessionStore sessions, SessionNews news,
                     known[session.Id] = Sql.ToJson(session);
                 foreach (var session in gone)
                     known.Remove(session);
-                part = new SessionListPart(changes, gone.Count > 0 ? gone : null);
+                var offer = await sessions.OfferAsync(owner, ending.Token);
+                part = new SessionListPart(changes, gone.Count > 0 ? gone : null,
+                    Sql.ToJson(offer) == knownOffer ? null : offer);
+                knownOffer = Sql.ToJson(offer);
             }
             catch (OperationCanceledException)
             {
                 yield break;
             }
-            if (isFirst || part.Changed.Count > 0 || part.Gone is not null)
+            if (isFirst || part is not { Changed: [], Gone: null, Offer: null })
                 yield return new SseItem<string>(Sql.ToJson(part));
 
             try

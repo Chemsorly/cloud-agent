@@ -1,0 +1,56 @@
+@using System.Globalization
+<div class="grid">
+    <fieldset class="lab">
+        <legend>CPUs</legend>
+        <div class="pair">
+            <label><span>Reserved</span><input class="field" type="number" min="0.05" max="@Text(Limit.CpuLimit)" step="any" value="@Text(Value.CpuRequest)" @onchange="e => Set(e, v => Value with { CpuRequest = v })" /></label>
+            <label><span>At most</span><input class="field" type="number" min="0.05" max="@Text(Limit.CpuLimit)" step="any" value="@Text(Value.CpuLimit)" @onchange="e => Set(e, v => Value with { CpuLimit = v })" /></label>
+        </div>
+    </fieldset>
+    <fieldset class="lab">
+        <legend>Memory in GB</legend>
+        <div class="pair">
+            <label><span>Reserved</span><input class="field" type="number" min="0.25" max="@Gigabytes(Limit.MemoryLimitMi)" step="any" value="@Gigabytes(Value.MemoryRequestMi)" @onchange="e => Set(e, v => Value with { MemoryRequestMi = (int)(v * 1024) })" /></label>
+            <label><span>At most</span><input class="field" type="number" min="0.25" max="@Gigabytes(Limit.MemoryLimitMi)" step="any" value="@Gigabytes(Value.MemoryLimitMi)" @onchange="e => Set(e, v => Value with { MemoryLimitMi = (int)(v * 1024) })" /></label>
+        </div>
+    </fieldset>
+    <label class="lab">Drive in GB, can only grow later
+        <input class="field" type="number" min="@(Before?.DriveGi ?? 1)" max="@Limit.DriveGi" step="1" value="@Value.DriveGi" @onchange="e => Set(e, v => Value with { DriveGi = (int)v })" /></label>
+    <label class="lab">Processor, fixed after the first start
+        <select class="field" disabled="@HasStarted" value="@(Value.Architecture ?? "")" @onchange="@(e => ValueChanged.InvokeAsync(Value with { Architecture = e.Value is string { Length: > 0 } picked ? picked : null }))">
+            <option value="">Any</option>
+            <option value="amd64">x86</option>
+            <option value="arm64">ARM</option>
+        </select></label>
+    @if (Limit.Root)
+    {
+        <label class="check"><input type="checkbox" checked="@Value.Root" disabled="@(Before is { Root: true })" @onchange="e => ValueChanged.InvokeAsync(Value with { Root = e.Value is true })" />Allow sudo
+            <small>The agent can become root inside its container, for example to use apt. Can't be switched off again.</small></label>
+    }
+</div>
+@if (Problem(Value, Limit, Before, HasStarted) is { } problem)
+{
+    <p class="problem" role="alert">@problem</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public required Machine Value { get; set; }
+    [Parameter] public EventCallback<Machine> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public required Machine Limit { get; set; }
+
+    /// <summary>Null for a new session.</summary>
+    [Parameter] public Machine? Before { get; set; }
+    [Parameter] public bool HasStarted { get; set; }
+
+    public static string? Problem(Machine machine, Machine limit, Machine? before, bool hasStarted) =>
+        machine.ProblemWithin(limit) ?? (before is null ? null : machine.ProblemAfter(before, hasStarted));
+
+    private Task Set(ChangeEventArgs e, Func<decimal, Machine> change) =>
+        decimal.TryParse($"{e.Value}", NumberStyles.Number, CultureInfo.InvariantCulture, out var value) && value < 1_000_000
+            ? ValueChanged.InvokeAsync(change(value))
+            : Task.CompletedTask;
+
+    private static string Text(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string Gigabytes(int mi) => Text(mi / 1024m);
+}

@@ -19,7 +19,40 @@ public sealed record ModelChoice(string Model, string? Effort = null);
 /// <param name="Root">The agent may use <c>sudo</c>.</param>
 public sealed record Machine(
     decimal CpuRequest, decimal CpuLimit, int MemoryRequestMi, int MemoryLimitMi, int DriveGi, bool Root,
-    string? Architecture = null);
+    string? Architecture = null)
+{
+    /// <summary>Less doesn't start an agent.</summary>
+    public const int LeastMemoryMi = 256;
+
+    /// <summary>Checked by the page, the API and the Controller.</summary>
+    /// <param name="limit">The most an installation allows.</param>
+    /// <returns>What is wrong, in a sentence for people. Null when it is fine.</returns>
+    public string? ProblemWithin(Machine limit) => this switch
+    {
+        { CpuRequest: <= 0 } or { CpuLimit: <= 0 } => "CPUs have to be more than 0.",
+        _ when CpuRequest > CpuLimit => "More CPUs are reserved than allowed at most.",
+        _ when CpuLimit > limit.CpuLimit => FormattableString.Invariant($"At most {limit.CpuLimit:0.##} CPUs are possible."),
+        { MemoryRequestMi: <= 0 } => "Reserved memory has to be more than 0.",
+        { MemoryLimitMi: < LeastMemoryMi } => "At least 0.25 GB memory are needed.",
+        _ when MemoryRequestMi > MemoryLimitMi => "More memory is reserved than allowed at most.",
+        _ when MemoryLimitMi > limit.MemoryLimitMi => FormattableString.Invariant($"At most {limit.MemoryLimitMi / 1024m:0.##} GB memory are possible."),
+        { DriveGi: < 1 } => "The drive needs at least 1 GB.",
+        _ when DriveGi > limit.DriveGi => $"At most {limit.DriveGi} GB drive are possible.",
+        { Root: true } when !limit.Root => "This installation doesn't allow sudo.",
+        { Architecture: not (null or "amd64" or "arm64") } => "This processor is not known.",
+        _ => null
+    };
+
+    /// <summary>What can't be changed any more once a session exists.</summary>
+    /// <param name="hasStarted">The drive holds programs for the processor of the first start.</param>
+    public string? ProblemAfter(Machine before, bool hasStarted) => this switch
+    {
+        _ when DriveGi < before.DriveGi => "The drive can only grow.",
+        { Root: false } when before.Root => "Sudo can't be switched off again: files of root would be in the way.",
+        _ when hasStarted && Architecture != before.Architecture => "The processor can't change after the first start.",
+        _ => null
+    };
+}
 
 /// <summary>Why a pod can't start.</summary>
 public enum PodProblem { Other, NoRoom, Image, Drive }

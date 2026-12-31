@@ -82,9 +82,7 @@ public sealed class Reconciler(ICluster cluster, ApiClient api, Machine limit, I
 
     private void Check(Machine machine)
     {
-        if (machine.CpuLimit > limit.CpuLimit || machine.CpuRequest > machine.CpuLimit
-            || machine.MemoryLimitMi > limit.MemoryLimitMi || machine.MemoryRequestMi > machine.MemoryLimitMi
-            || machine.DriveGi > limit.DriveGi || (machine.Root && !limit.Root))
-            throw new InvalidOperationException("The session asks for more than this installation allows.");
+        if (machine.ProblemWithin(limit) is { } problem)
+            throw new InvalidOperationException(problem);
     }
 }

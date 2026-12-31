@@ -6,9 +6,13 @@ create table sessions (
     owner         text not null,
     agent         text not null,
     name          text,
+    name_chosen   boolean not null default false, -- by a person, so the agent's names don't count
     model         text,
     effort        text,
     machine       json not null,
+    has_started   boolean not null default false,
+    restart       text,                         -- null, AfterTurn, Now: the pod is replaced by one with the new machine
+    deleted_at    timestamptz,                  -- pod and drive are being removed, the row goes last
     awake         boolean not null,
     created_at    timestamptz not null default now(),
     last_activity timestamptz not null default now(),

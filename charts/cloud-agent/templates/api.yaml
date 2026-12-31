@@ -56,6 +56,10 @@ spec:
             - { name: DefaultMachine__{{ $name }}, value: {{ $value | quote }} }
             {{- end }}
             - { name: DefaultMachine__root, value: "false" }
+            {{- include "cloud-agent.limit" . | nindent 12 }}
+            {{- range $index, $name := keys .Values.agents | sortAlpha }}
+            - { name: Agents__{{ $index }}, value: {{ $name }} }
+            {{- end }}
           # Ready means that the database answers.
           readinessProbe:
             httpGet: { path: /health, port: public }

@@ -1,0 +1,37 @@
+<div class="menu" @onkeydown="@(e => _isOpen &= e.Key != "Escape")">
+    <button type="button" class="icon" aria-label="More" title="More" aria-expanded="@(_isOpen ? "true" : "false")" @onclick="() => _isOpen = !_isOpen"><Icon Name="dots" /></button>
+    @if (_isOpen)
+    {
+        <div class="behind" @onclick="() => _isOpen = false"></div>
+        <div class="pop">
+            @foreach (var item in Items)
+            {
+                @if (item.BeginsGroup)
+                {
+                    <hr />
+                }
+                <button type="button" class="@(item.IsDanger ? "del" : null)" @onclick="() => PickAsync(item)">
+                    <b>@item.Title</b>
+                    @if (item.Text is not null)
+                    {
+                        <small>@item.Text</small>
+                    }
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    public sealed record Item(string Title, string? Text, Func<Task> Do, bool BeginsGroup = false, bool IsDanger = false);
+
+    [Parameter, EditorRequired] public required IReadOnlyList<Item> Items { get; set; }
+
+    private bool _isOpen;
+
+    private Task PickAsync(Item item)
+    {
+        _isOpen = false;
+        return item.Do();
+    }
+}

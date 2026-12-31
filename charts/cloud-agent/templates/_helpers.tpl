@@ -35,3 +35,13 @@ podAntiAffinity:
         labelSelector:
           matchLabels: {{- include "cloud-agent.selector" . | nindent 12 }}
 {{- end }}
+
+{{/* The same for the API and the Controller. */}}
+{{- define "cloud-agent.limit" -}}
+- { name: Limit__CpuRequest, value: {{ .Values.sessions.limit.cpu | quote }} }
+- { name: Limit__CpuLimit, value: {{ .Values.sessions.limit.cpu | quote }} }
+- { name: Limit__MemoryRequestMi, value: {{ .Values.sessions.limit.memoryMi | quote }} }
+- { name: Limit__MemoryLimitMi, value: {{ .Values.sessions.limit.memoryMi | quote }} }
+- { name: Limit__DriveGi, value: {{ .Values.sessions.limit.driveGi | quote }} }
+- { name: Limit__Root, value: {{ .Values.sessions.root.allowed | quote }} }
+{{- end }}

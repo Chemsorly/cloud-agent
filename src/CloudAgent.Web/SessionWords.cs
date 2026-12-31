@@ -70,6 +70,11 @@ public static class SessionWords
           + ". Your message is safe and runs as soon as there is room."
         : session.ProblemDetail;
 
+    /// <summary>For example "up to 2 CPUs and 4 GB memory, 5 GB drive, any processor".</summary>
+    public static string Describe(Machine machine) =>
+        $"up to {machine.CpuLimit.ToString("0.##", English)} {(machine.CpuLimit == 1 ? "CPU" : "CPUs")} and {Memory(machine.MemoryLimitMi)} memory, "
+        + $"{machine.DriveGi} GB drive, {(machine.Architecture is { } processor ? ProcessorName(processor) : "any processor")}{(machine.Root ? ", sudo" : "")}";
+
     public static string Memory(int mi) => $"{(mi / 1024m).ToString("0.##", English)} GB";
 
     public static string ProcessorName(string architecture) => architecture switch

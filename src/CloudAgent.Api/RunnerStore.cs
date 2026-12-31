@@ -6,13 +6,13 @@ namespace CloudAgent.Api;
 /// <summary>What the runner reports, and what it gets to do. The runner has shown the key of the session.</summary>
 internal sealed class RunnerStore(NpgsqlDataSource database)
 {
-    /// <returns><see cref="Outcome.Conflict"/> when the session is asleep, and the pod about to be deleted.</returns>
+    /// <returns><see cref="Outcome.Conflict"/> when the pod is about to be deleted.</returns>
     public async Task<(Outcome, RunnerSession?)> StartAsync(Guid id, RunnerStart start, CancellationToken ct)
     {
         await using var session = await LockedSession.OpenAsync(database, id, owner: null, ct);
         if (session is null)
             return (Outcome.NotFound, null);
-        if (!session.Awake)
+        if (!session.Awake || session.Restart == Restart.Now)
             return (Outcome.Conflict, null);
 
         // The same start again only means that our answer got lost.
@@ -21,6 +21,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
             await session.InterruptAsync(ct);
             session.RunnerStart = start.StartId;
             session.RunnerBatch = 0;
+            session.HasStarted = true;
             // From now on the home directory holds programs for this processor.
             session.Machine = session.Machine with { Architecture = session.Machine.Architecture ?? start.Architecture };
             await session.SaveAsync(ct);
@@ -113,7 +114,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
                 break;
 
             case SessionChanged change:
-                session.Name = change.Title ?? session.Name;
+                session.Name = session.IsNameChosen ? session.Name : change.Title ?? session.Name;
                 session.Model = change.Model ?? session.Model;
                 session.Effort = change.Effort ?? session.Effort;
                 break;

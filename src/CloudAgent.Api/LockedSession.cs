@@ -4,6 +4,8 @@ using Npgsql;
 
 namespace CloudAgent.Api;
 
+internal enum Restart { AfterTurn, Now }
+
 /// <summary>
 /// One session, locked for a change. Everything that changes a session goes through here, so changes happen one after the
 /// other, on all replicas. Nothing is stored before <see cref="SaveAsync"/>.
@@ -21,6 +23,9 @@ internal sealed class LockedSession : IAsyncDisposable
         Owner = row.Get<string>("owner")!;
         Agent = row.Get<string>("agent")!;
         Name = row.Get<string>("name");
+        IsNameChosen = row.Get<bool>("name_chosen");
+        HasStarted = row.Get<bool>("has_started");
+        Restart = row.Get<string>("restart") is { } restart ? Enum.Parse<Restart>(restart) : null;
         Model = row.Get<string>("model");
         Effort = row.Get<string>("effort");
         Machine = row.Json<Machine>("machine");
@@ -47,6 +52,14 @@ internal sealed class LockedSession : IAsyncDisposable
     public string Agent { get; }
     public Machine Machine { get; set; }
     public string? Name { get; set; }
+
+    /// <summary>By a person. The agent's names don't count any more.</summary>
+    public bool IsNameChosen { get; set; }
+
+    /// <summary>A pod has run before.</summary>
+    public bool HasStarted { get; set; }
+
+    public Restart? Restart { get; set; }
     public string? Model { get; set; }
     public string? Effort { get; set; }
     public bool Awake { get; set; }
@@ -78,7 +91,7 @@ internal sealed class LockedSession : IAsyncDisposable
         {
             var transaction = await connection.BeginTransactionAsync(ct);
             var found = await connection.QueryAsync(
-                "select * from sessions where id = $1 and ($2::text is null or owner = $2) for update",
+                "select * from sessions where id = $1 and ($2::text is null or owner = $2 and deleted_at is null) for update",
                 [id, owner?.Id], row => new LockedSession(connection, transaction, row), ct);
             if (found is [var session])
                 return session;
@@ -126,13 +139,15 @@ internal sealed class LockedSession : IAsyncDisposable
                 open_askings = $9, runner_start = $10, runner_batch = $11,
                 last_activity = case when $12 then now() else last_activity end, machine = $13::json, runner_url = $14,
                 pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18,
-                turn_since = $19, last_end = $20, last_line = $21
+                turn_since = $19, last_end = $20, last_line = $21,
+                name_chosen = $22, has_started = $23, restart = $24
             where id = $1
             """,
             [
                 Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
                 Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt,
-                TurnSince?.ToUniversalTime(), LastEnd?.ToString(), LastLine
+                TurnSince?.ToUniversalTime(), LastEnd?.ToString(), LastLine,
+                IsNameChosen, HasStarted, Restart?.ToString()
             ], ct);
 
         // Only says "look". Postgres sends it when the change is visible to others.

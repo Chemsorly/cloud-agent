@@ -28,7 +28,7 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
     public async Task<EventPage?> ReadBeforeAsync(Owner owner, Guid session, long before, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
-        if (await sessions.ReadAsync(connection, "id = $1 and owner = $2", [session, owner.Id], ct) is [])
+        if (await sessions.ReadAsync(connection, "id = $1 and owner = $2 and deleted_at is null", [session, owner.Id], ct) is [])
             return null;
         return new EventPage(await ReadEventsAsync(connection, "seq < $2 and seq >= $2 - $3", session, before, PageSize, ct));
     }
@@ -89,7 +89,7 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
     {
         await using var connection = await database.OpenConnectionAsync(ct);
         await using var moment = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        if (await sessions.ReadAsync(connection, "id = $1 and owner = $2", [session, owner.Id], ct) is not [var info])
+        if (await sessions.ReadAsync(connection, "id = $1 and owner = $2 and deleted_at is null", [session, owner.Id], ct) is not [var info])
             return null;
         var events = await ReadEventsAsync(connection, "seq > $2", session, after, MostEvents, ct);
         var draft = await connection.QueryAsync("select items from drafts where session = $1", [session],

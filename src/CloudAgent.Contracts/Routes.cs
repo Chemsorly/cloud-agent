@@ -21,6 +21,15 @@ public static partial class Routes
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 
+    /// <summary>DELETE: the pod, the drive, the chat, everything.</summary>
+    public const string Session = "/api/sessions/{session}";
+
+    /// <summary>PUT <see cref="NewName"/>. The agent's names don't count any more after that.</summary>
+    public const string Name = "/api/sessions/{session}/name";
+
+    /// <summary>PUT <see cref="Contracts.Machine"/>. 400 with a text when it isn't possible.</summary>
+    public const string Machine = "/api/sessions/{session}/machine";
+
     /// <summary>PUT <see cref="Contracts.Seen"/>. Counts for all devices.</summary>
     public const string Seen = "/api/sessions/{session}/seen";
 

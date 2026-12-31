@@ -49,10 +49,29 @@ internal sealed class KubernetesCluster(IKubernetes kubernetes, ControllerSettin
             SessionObjects.Drive(session, settings), settings.Namespace, cancellationToken: ct));
         var drive = await kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
             SessionObjects.NameOf(session.SessionId), settings.Namespace, cancellationToken: ct);
+        await GrowAsync(drive, session.Machine.DriveGi, ct);
         await IgnoreAsync(HttpStatusCode.Conflict, () => kubernetes.CoreV1.CreateNamespacedSecretAsync(
             SessionObjects.Key(session, drive), settings.Namespace, cancellationToken: ct));
         await IgnoreAsync(HttpStatusCode.Conflict, () => kubernetes.CoreV1.CreateNamespacedPodAsync(
             pod, settings.Namespace, cancellationToken: ct));
+    }
+
+    /// <summary>Not every storage can do that. The session then goes on with what it has.</summary>
+    private async Task GrowAsync(V1PersistentVolumeClaim drive, int wantedGi, CancellationToken ct)
+    {
+        var wanted = new ResourceQuantity($"{wantedGi}Gi");
+        if (drive.Spec.Resources.Requests["storage"].ToDecimal() >= wanted.ToDecimal())
+            return;
+        try
+        {
+            await kubernetes.CoreV1.PatchNamespacedPersistentVolumeClaimAsync(
+                new V1Patch(new { spec = new { resources = new { requests = new { storage = wanted.ToString() } } } }, V1Patch.PatchType.MergePatch),
+                drive.Name(), settings.Namespace, cancellationToken: ct);
+        }
+        catch (HttpOperationException ex) when (ex.Response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
+        {
+            logger.LogWarning("Drive {Drive} can't grow: {Reason}", drive.Name(), ex.Response.Content);
+        }
     }
 
     public Task DeletePodAsync(Guid session, CancellationToken ct) => IgnoreAsync(HttpStatusCode.NotFound, () =>

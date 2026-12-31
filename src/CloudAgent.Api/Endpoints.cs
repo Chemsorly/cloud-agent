@@ -12,9 +12,22 @@ internal static class Endpoints
             new SessionList(await store.ListAsync(owner, ct)));
 
         browser.MapPost(Routes.Sessions, async (Owner owner, NewSession wanted, SessionStore store, CancellationToken ct) =>
-            string.IsNullOrWhiteSpace(wanted.Agent) || !IsComplete(wanted.Prompt) ? Results.BadRequest()
+            !IsComplete(wanted.Prompt) ? Results.BadRequest()
+            : store.ProblemWith(wanted) is { } problem ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
             : await store.CreateAsync(owner, wanted, ct) is { } session ? Results.Ok(session)
             : Results.Conflict());
+
+        browser.MapDelete(Routes.Session, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
+            Answer(await store.DeleteAsync(owner, session, ct)));
+
+        browser.MapPut(Routes.Name, async (Guid session, Owner owner, NewName name, SessionStore store, CancellationToken ct) =>
+            Answer(await store.RenameAsync(owner, session, name.Name, ct)));
+
+        browser.MapPut(Routes.Machine, async (
+                Guid session, Owner owner, Machine machine, SessionStore store, CancellationToken ct) =>
+            await store.ChangeMachineAsync(owner, session, machine, ct) is var (outcome, problem) && problem is not null
+                ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
+                : Answer(outcome));
 
         browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
             TypedResults.ServerSentEvents(stream.FollowAsync(owner, context.EndsWithLogin(ct).Token)));

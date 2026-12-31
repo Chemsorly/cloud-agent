@@ -20,6 +20,16 @@ public sealed class SessionFeed(Api api, Wakeups wakeups, Guid session) : Feed(w
         }
     }
 
+    /// <summary>The whole conversation, also what was never on the screen.</summary>
+    public async Task<IReadOnlyList<ChatTurn>> ReadAllAsync()
+    {
+        var log = new ChatLog();
+        log.Add((await api.ReadBeforeAsync(session, Log.LastSeq + 1)).Events, null);
+        while (log.HasOlder)
+            log.AddOlder((await api.ReadBeforeAsync(session, log.FirstSeq)).Events);
+        return new ChatTurns().From(log.Items);
+    }
+
     /// <summary>A failure doesn't matter: scrolling tries again.</summary>
     public async Task LoadOlderAsync()
     {

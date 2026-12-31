@@ -4,20 +4,11 @@
 }
 else if (Of.Reason is not TurnEnd.Done)
 {
-    var (kind, title, text) = Said(Of);
+    var (kind, title, text) = Words.Of(Of);
     <Note Kind="@kind" Title="@title" Text="@text" Actions="Actions" />
 }
 
 @code {
     [Parameter, EditorRequired] public required TurnEnded Of { get; set; }
     [Parameter] public RenderFragment? Actions { get; set; }
-
-    private static (string? Kind, string Title, string? Text) Said(TurnEnded end) => end.Reason switch
-    {
-        TurnEnd.Interrupted => ("warn", "Interrupted", "The machine of this session went away in the middle of the work. Its files are still there."),
-        TurnEnd.OutOfMemory => ("bad", "Interrupted: out of memory", "A program needed more memory than this session has. Its files are still there."),
-        TurnEnd.LimitReached => ("warn", "The limit of this subscription is used up", end.Detail),
-        TurnEnd.LoginExpired => ("bad", "The agent is not logged in any more", end.Detail ?? "Its login has to be renewed. The session goes on after that."),
-        _ => ("bad", "The agent reported an error", end.Detail)
-    };
 }

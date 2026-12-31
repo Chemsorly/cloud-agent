@@ -2,6 +2,9 @@
 @inject Api Api
 @inject Wakeups Wakeups
 @inject UnsentTexts Unsent
+@inject SessionListFeed Feed
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
 @implements IDisposable
 
 @if (_feed is { IsGone: true })
@@ -20,10 +23,11 @@ else
     <PageTitle>@(session.Name ?? "New session")</PageTitle>
     <Header Title="@(session.Name ?? "New session")">
         <Below><SessionStatus Of="session" IsLost="_feed.IsLost" /></Below>
+        <ChildContent><SessionMenu Items="_menu" /></ChildContent>
     </Header>
     <div class="scroll">
         <ChatView @key="Id" Log="_feed.Log" OnOlder="_feed.LoadOlderAsync" OnAnswer="AnswerAsync" New="_new"
-                  EndActions="CanContinue(session) ? Continue : null">
+                  EndActions="CanContinue(session) ? Continue : null" After="DownloadOfSummary">
             @foreach (var prompt in session.Waiting ?? [])
             {
                 <PromptText @key="prompt.Id" Of="prompt" IsWaiting="true">
@@ -35,7 +39,14 @@ else
             }
             @if (session.State == SessionState.CantStart)
             {
-                <Note Kind="warn" Title="@session.ProblemTitle()" Text="@session.ProblemText()" />
+                <Note Kind="warn" Title="@session.ProblemTitle()" Text="@session.ProblemText()">
+                    <Actions>
+                        @if (session.Problem == PodProblem.NoRoom)
+                        {
+                            <button type="button" class="btn" @onclick="OpenMachine">@(session is { HasStarted: null, Machine.Architecture: not null } ? "Change memory or processor" : "Change memory")</button>
+                        }
+                    </Actions>
+                </Note>
             }
         </ChatView>
     </div>
@@ -45,8 +56,32 @@ else
             <Note Kind="bad" Title="@_problem" />
         }
         <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default"
-                  Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")" />
+                  Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")">
+            <ModelPicks Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent)" Value="session.Model"
+                        ValueChanged="m => TryAsync(() => Api.ChooseModelAsync(Id, m!))" />
+        </Composer>
     </div>
+    @if (_name is not null)
+    {
+        <Dialog Title="Rename" OnSave="RenameAsync" OnClose="() => _name = null" CanSave="!string.IsNullOrWhiteSpace(_name)">
+            <input class="field" aria-label="Name" maxlength="140" @bind="_name" @bind:event="oninput" />
+        </Dialog>
+    }
+    @if (_isDeleting)
+    {
+        <Dialog Title="Delete this session?" SaveLabel="Delete" IsDanger="true" OnSave="DeleteAsync" OnClose="() => _isDeleting = false">
+            <p>The chat and all files of <b>@session.Name</b> are gone for good. What the agent has pushed or sent somewhere else stays.</p>
+        </Dialog>
+    }
+    @if (_machine is not null && Feed.Offer is { } offer)
+    {
+        <Dialog Title="Machine" OnSave="ChangeMachineAsync" OnClose="() => _machine = null"
+                CanSave="_machine != session.Machine && MachineForm.Problem(_machine, offer.Limit, session.Machine, session.HasStarted == true) is null">
+            <MachineForm @bind-Value="_machine" Limit="offer.Limit" Before="session.Machine" HasStarted="session.HasStarted == true" />
+            <p class="muted">@(IsBusy ? "The session restarts with it when this turn is over." : session.State == SessionState.Asleep ? "Counts from the next start." : "The session restarts with it now.")
+                What was installed outside of the home folder has to be installed again.</p>
+        </Dialog>
+    }
 }
 
 @code {
@@ -60,6 +95,12 @@ else
     private string? _text;
     private string? _problem;
     private (string? Text, Guid Id) _prompt;
+    private IReadOnlyList<SessionMenu.Item> _menu = [];
+
+    // The dialogs. Null or false: not open.
+    private string? _name;
+    private Machine? _machine;
+    private bool _isDeleting;
 
     private bool _isOpen;
     private bool _isMarking;
@@ -71,7 +112,23 @@ else
     protected override void OnInitialized()
     {
         _stop = EventCallback.Factory.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
+        _menu =
+        [
+            new("Rename", null, () => Do(() => _name = _feed.Session?.Name ?? "")),
+            new("Machine", "CPU, memory, drive, processor", () => Do(OpenMachine)),
+            new("Export chat", "The whole conversation as Markdown", ExportAsync, BeginsGroup: true),
+            new("Export summary", "The agent writes a handover for another agent. Wakes the session", () =>
+                TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), Summary.Prompt)))),
+            new("Delete", "Removes the chat and its files", () => Do(() => _isDeleting = true), BeginsGroup: true, IsDanger: true)
+        ];
         Wakeups.Hidden += OnHidden;
+        Feed.Changed += StateHasChanged;
+    }
+
+    private static Task Do(Action action)
+    {
+        action();
+        return Task.CompletedTask;
     }
 
     protected override async Task OnParametersSetAsync()
@@ -80,6 +137,7 @@ else
             return;
         _feed?.Dispose();
         (_isOpen, _new, _left, _problem, _text) = (false, null, null, null, null);
+        (_name, _machine, _isDeleting) = (null, null, false);
         var feed = _feed = new SessionFeed(Api, Wakeups, Id);
         feed.Changed += () => OnNews(feed);
         _ = feed.RunAsync();
@@ -150,7 +208,64 @@ else
     }
 
     private RenderFragment<TurnEnded> Continue => end =>
-        @<button type="button" class="btn primary" @onclick="ContinueAsync">@(end.Reason is TurnEnd.Interrupted or TurnEnd.OutOfMemory ? "Continue" : "Try again")</button>;
+        @<text>
+            <button type="button" class="btn primary" @onclick="ContinueAsync">@(end.Reason is TurnEnd.Interrupted or TurnEnd.OutOfMemory ? "Continue" : "Try again")</button>
+            @if (end.Reason == TurnEnd.OutOfMemory)
+            {
+                <button type="button" class="btn" @onclick="OpenMachine">Give it more memory</button>
+            }
+        </text>;
+
+    private RenderFragment<ChatTurn> DownloadOfSummary => turn =>
+        @<text>
+            @if (turn is { Prompt.Data: TurnStarted { Prompt.Text: Summary.Prompt }, End.Data: TurnEnded { Reason: TurnEnd.Done } })
+            {
+                <div><button type="button" class="btn" @onclick="@(() => SaveAsync("summary", ChatExport.AnswerOf(turn)))"><Icon Name="down" />Download the summary</button></div>
+            }
+        </text>;
+
+    private void OpenMachine() => _machine = _feed.Session?.Machine;
+
+    private async Task RenameAsync()
+    {
+        var name = _name!.Trim();
+        if (await TryAsync(() => Api.RenameAsync(Id, name)))
+            _name = null;
+    }
+
+    private async Task ChangeMachineAsync()
+    {
+        string? problem = null;
+        await TryAsync(async () => problem = await Api.ChangeMachineAsync(Id, _machine!));
+        _machine = null;
+        _problem = problem ?? _problem;
+    }
+
+    private async Task DeleteAsync()
+    {
+        _isDeleting = false;
+        if (!await TryAsync(() => Api.DeleteAsync(Id)))
+            return;
+        await Unsent.KeepAsync(Id, null);
+        Navigation.NavigateTo("", replace: true);
+    }
+
+    private Task ExportAsync() => TryAsync(async () =>
+        await SaveAsync("chat", ChatExport.ToMarkdown(_feed.Session?.Name ?? "Session", await _feed.ReadAllAsync())));
+
+    private async Task SaveAsync(string what, string text)
+    {
+        var name = string.Join("-", (_feed.Session?.Name ?? "session").Split([.. Path.GetInvalidFileNameChars(), '/', '\\', ':', '*', '?', '"', '<', '>', '|', ' '],
+            StringSplitOptions.RemoveEmptyEntries));
+        try
+        {
+            await Js.InvokeVoidAsync("cloudAgent.save", $"{name[..Math.Min(name.Length, 60)]}-{what}.md", text);
+        }
+        catch (JSException)
+        {
+            _problem = "The file could not be saved.";
+        }
+    }
 
     /// <summary>Not while something waits: that is what happens next.</summary>
     private static bool CanContinue(SessionInfo session) =>
@@ -197,6 +312,7 @@ else
     public void Dispose()
     {
         Wakeups.Hidden -= OnHidden;
+        Feed.Changed -= StateHasChanged;
         _feed.Dispose();
     }
 }

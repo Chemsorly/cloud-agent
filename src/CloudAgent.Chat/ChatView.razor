@@ -11,7 +11,7 @@
         {
             var turn = _turns[i];
             <Turn @key="turn.Key" Of="turn" OnAnswer="OnAnswer" New="New" Before="@(i == 0 ? 0 : _turns[i - 1].LastSeq)"
-                  EndActions="@(i == _turns.Count - 1 ? EndActions : null)" />
+                  EndActions="@(i == _turns.Count - 1 ? EndActions : null)" After="After" />
         }
         @ChildContent
     </div>
@@ -41,6 +41,9 @@
 
     /// <summary>What can be done when the last turn went wrong.</summary>
     [Parameter] public RenderFragment<TurnEnded>? EndActions { get; set; }
+
+    /// <summary>For something below each turn that is over.</summary>
+    [Parameter] public RenderFragment<ChatTurn>? After { get; set; }
 
     /// <summary>Shows a line where somebody stopped reading, and opens the chat there.</summary>
     [Parameter] public NewSince? New { get; set; }
