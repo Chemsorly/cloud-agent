@@ -23,7 +23,8 @@
 </div>
 
 @code {
-    public sealed record Item(string Title, string? Text, Func<Task> Do, bool BeginsGroup = false, bool IsDanger = false);
+    /// <param name="Do">An event of the page, so the page is drawn again after it.</param>
+    public sealed record Item(string Title, string? Text, EventCallback Do, bool BeginsGroup = false, bool IsDanger = false);
 
     [Parameter, EditorRequired] public required IReadOnlyList<Item> Items { get; set; }
 
@@ -32,6 +33,6 @@
     private Task PickAsync(Item item)
     {
         _isOpen = false;
-        return item.Do();
+        return item.Do.InvokeAsync();
     }
 }

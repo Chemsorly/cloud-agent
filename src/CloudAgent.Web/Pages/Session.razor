@@ -111,24 +111,19 @@ else
 
     protected override void OnInitialized()
     {
-        _stop = EventCallback.Factory.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
+        var on = EventCallback.Factory;
+        _stop = on.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
         _menu =
         [
-            new("Rename", null, () => Do(() => _name = _feed.Session?.Name ?? "")),
-            new("Machine", "CPU, memory, drive, processor", () => Do(OpenMachine)),
-            new("Export chat", "The whole conversation as Markdown", ExportAsync, BeginsGroup: true),
-            new("Export summary", "The agent writes a handover for another agent. Wakes the session", () =>
-                TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), Summary.Prompt)))),
-            new("Delete", "Removes the chat and its files", () => Do(() => _isDeleting = true), BeginsGroup: true, IsDanger: true)
+            new("Rename", null, on.Create(this, () => _name = _feed.Session?.Name ?? "")),
+            new("Machine", "CPU, memory, drive, processor", on.Create(this, OpenMachine)),
+            new("Export chat", "The whole conversation as Markdown", on.Create(this, ExportAsync), BeginsGroup: true),
+            new("Export summary", "The agent writes a handover for another agent. Wakes the session", on.Create(this, () =>
+                TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), Summary.Prompt))))),
+            new("Delete", "Removes the chat and its files", on.Create(this, () => _isDeleting = true), BeginsGroup: true, IsDanger: true)
         ];
         Wakeups.Hidden += OnHidden;
         Feed.Changed += StateHasChanged;
-    }
-
-    private static Task Do(Action action)
-    {
-        action();
-        return Task.CompletedTask;
     }
 
     protected override async Task OnParametersSetAsync()

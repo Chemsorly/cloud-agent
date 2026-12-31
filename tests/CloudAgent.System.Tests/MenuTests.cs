@@ -100,6 +100,7 @@ public sealed class MenuTests(WithoutRunners fixture) : IClassFixture<WithoutRun
 
         // Escape is a no.
         await PickAsync(page, "Delete");
+        await Expect(page.GetByRole(AriaRole.Dialog)).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
         await Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
         await PickAsync(page, "Delete");
