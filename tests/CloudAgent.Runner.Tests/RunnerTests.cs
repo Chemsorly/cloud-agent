@@ -268,7 +268,7 @@ public sealed class SettingsTests
         var rules = Path.Combine(runner.Drive, "home/.claude/rules");
         Assert.Equal("Short answers.", File.ReadAllText(Path.Combine(rules, "cloud-agent-instructions.md")));
         var machine = File.ReadAllText(Path.Combine(rules, "cloud-agent-machine.md"));
-        foreach (var fact in new[] { "At most 2 CPUs and 1.5 GB memory", "with 7 GB", "no root", $"{runner.Drive}/workspace", "`MY_TOKEN`", "`github`, `files`" })
+        foreach (var fact in new[] { "At most 2 CPUs and 1.5 GB memory", "with 7 GB", "no root", $"{runner.Drive}/workspace", "`MY_TOKEN`", "`github`, `files`", "`/model`" })
             Assert.Contains(fact, machine);
         Assert.DoesNotContain(Token, machine);
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(runner.Drive, "workspace")));

@@ -6,6 +6,8 @@ using CloudAgent.Runner;
 var settings = RunnerSettings.TakeFromEnvironment();
 
 var builder = WebApplication.CreateSlimBuilder(args);
+// A line for every request would hide what matters: runners and Controller ask all the time.
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenAnyIP(settings.Port));
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(28));
 builder.Services.AddSingleton(settings);
