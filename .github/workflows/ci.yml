@@ -121,6 +121,9 @@ jobs:
           done
           docker build --quiet --file tests/CloudAgent.FakeAgent/Dockerfile --tag $NAME-session-fake:test \
             --build-arg BASE=$NAME-session:test --build-arg SESSION=$NAME-session-claude:test .
+          # The machine has little space, and the cluster needs some of it.
+          docker builder prune --all --force | tail -1
+          df -h /
 
       - name: Test
         run: dotnet test tests/CloudAgent.Cluster.Tests --configuration Release --nologo

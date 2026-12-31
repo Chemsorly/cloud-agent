@@ -40,6 +40,9 @@ public sealed class Cluster
 
         await cluster._k3s.CopyAsync(new FileInfo(await images), "/tmp/images/");
         await cluster.RunAsync("ctr", "-n", "k8s.io", "images", "import", $"/tmp/images/{Path.GetFileName(await images)}");
+        // More than a gigabyte each, and without free space the node throws out its pods.
+        await cluster.RunAsync("rm", $"/tmp/images/{Path.GetFileName(await images)}");
+        File.Delete(await images);
         await cluster._k3s.CopyAsync(await File.ReadAllBytesAsync("postgres.yaml"), "/tmp/postgres.yaml");
         await cluster._k3s.CopyAsync(await chart, "/tmp/chart.yaml");
         await cluster.KubectlAsync("apply", "-f", "/tmp/postgres.yaml", "-f", "/tmp/chart.yaml");
