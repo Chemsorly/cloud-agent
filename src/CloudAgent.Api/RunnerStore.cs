@@ -21,6 +21,8 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
             await session.InterruptAsync(ct);
             session.RunnerStart = start.StartId;
             session.RunnerBatch = 0;
+            // From now on the home directory holds programs for this processor.
+            session.Machine = session.Machine with { Architecture = session.Machine.Architecture ?? start.Architecture };
             await session.SaveAsync(ct);
         }
         return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,

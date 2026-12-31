@@ -1,0 +1,96 @@
+# Publishes the images from main. Switched off until the variable PUBLISH_IMAGES is "true" and the login for the registry is there.
+name: Images
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images
+
+env:
+  REGISTRY: docker.io/chemsorly
+
+jobs:
+  build:
+    if: vars.PUBLISH_IMAGES == 'true'
+    # On a real machine of each kind, emulation is slow.
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # The build cache keeps the layers of the agent and the tools the same, so a node only loads what is really new.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: session-claude
+          build-args: |
+            COMMIT=${{ github.sha }}
+            REGISTRY=${{ env.REGISTRY }}
+          tags: ${{ env.REGISTRY }}/cloud-agent-session-claude:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/cloud-agent-cache:${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/cloud-agent-cache:${{ matrix.arch }},mode=max
+          provenance: false
+          push: true
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: api
+          build-args: |
+            COMMIT=${{ github.sha }}
+            REGISTRY=${{ env.REGISTRY }}
+          tags: ${{ env.REGISTRY }}/cloud-agent-api:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/cloud-agent-cache:${{ matrix.arch }}
+          # Shares the build stage with the image before.
+          provenance: false
+          push: true
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: controller
+          build-args: |
+            COMMIT=${{ github.sha }}
+            REGISTRY=${{ env.REGISTRY }}
+          tags: ${{ env.REGISTRY }}/cloud-agent-controller:${{ github.sha }}-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/cloud-agent-cache:${{ matrix.arch }}
+          # Shares the build stage with the image before.
+          provenance: false
+          push: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Sessions first: a new Controller asks for the session image of the same commit.
+      - name: Join both processor types, then move "latest"
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          for image in session-claude api controller; do
+            name=$REGISTRY/cloud-agent-$image
+            docker buildx imagetools create --tag $name:$COMMIT $name:$COMMIT-amd64 $name:$COMMIT-arm64
+          done
+          for image in session-claude api controller; do
+            docker buildx imagetools create --tag $REGISTRY/cloud-agent-$image:latest $REGISTRY/cloud-agent-$image:$COMMIT
+          done

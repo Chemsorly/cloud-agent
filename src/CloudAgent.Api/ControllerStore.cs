@@ -50,7 +50,6 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
     private static bool IsNews(Known known, SeenSession now) =>
         known.PodState != now.Pod || known.Url != UrlOf(now) || known.Problem != now.Problem?.ToString() || known.Detail != now.Detail
         || (now.OutOfMemoryAt is not null && !IsSame(now.OutOfMemoryAt, known.MemoryOutAt))
-        || (known.Machine.Architecture is null && now.Architecture is not null)
         || (known.HasRunner && now.Pod == PodState.None);
 
     private async Task StoreAsync(SeenSession now, CancellationToken ct)
@@ -75,9 +74,6 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         session.PodProblem = now.Problem;
         session.PodDetail = now.Detail;
         session.RunnerUrl = UrlOf(now);
-        // The home directory now holds programs for this processor.
-        if (session.Machine.Architecture is null && now.Architecture is not null)
-            session.Machine = session.Machine with { Architecture = now.Architecture };
         await session.SaveAsync(ct);
     }
 

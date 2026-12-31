@@ -40,7 +40,7 @@ jobs:
         run: dotnet build CloudAgent.slnx --configuration Release --nologo
 
       - name: Test
-        run: dotnet test CloudAgent.slnx --configuration Release --no-build --nologo --filter FullyQualifiedName!~CloudAgent.System
+        run: dotnet test CloudAgent.slnx --configuration Release --no-build --nologo --filter "FullyQualifiedName!~CloudAgent.System&FullyQualifiedName!~CloudAgent.Cluster"
 
   # Everything together, with real browsers. On its own, because the image with the browsers is large.
   system:
@@ -69,3 +69,39 @@ jobs:
 
       - name: Test
         run: dotnet test tests/CloudAgent.System.Tests --configuration Release --no-build --nologo
+
+  # The chart and the real images on a small Kubernetes in a container.
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks reads the whole history
+          persist-credentials: false
+
+      - name: Look for committed tokens
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact --no-banner
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('Directory.Packages.props', 'global.json', '**/*.csproj') }}
+          restore-keys: nuget-
+
+      - name: Build the images
+        env:
+          NAME: cloud-agent.local/cloud-agent
+        run: |
+          for target in api controller session session-claude; do
+            docker build --quiet --target $target --tag $NAME-$target:test .
+          done
+          docker build --quiet --file tests/CloudAgent.FakeAgent/Dockerfile --tag $NAME-session-fake:test \
+            --build-arg BASE=$NAME-session:test --build-arg SESSION=$NAME-session-claude:test .
+
+      - name: Test
+        run: dotnet test tests/CloudAgent.Cluster.Tests --configuration Release --nologo

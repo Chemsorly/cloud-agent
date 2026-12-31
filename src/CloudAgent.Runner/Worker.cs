@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using CloudAgent.Acp;
 using CloudAgent.Contracts;
 using CloudAgent.Runner.Agents;
@@ -13,6 +14,12 @@ internal sealed class Worker(
     private static readonly TimeSpan LookAnyway = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(20);
+
+    private static string Architecture => RuntimeInformation.ProcessArchitecture switch
+    {
+        System.Runtime.InteropServices.Architecture.X64 => "amd64",
+        var other => $"{other}".ToLowerInvariant()
+    };
 
     private readonly ILogger _logger = loggers.CreateLogger<Worker>();
     private readonly SemaphoreSlim _look = new(0, 1);
@@ -56,7 +63,7 @@ internal sealed class Worker(
             Directory.CreateDirectory(folder);
 
         var startId = Guid.NewGuid();
-        var session = await api.StartAsync(new RunnerStart(startId, "1"), stopping);
+        var session = await api.StartAsync(new RunnerStart(startId, "1", Architecture), stopping);
         var mapping = AgentMapping.For(session.Agent);
         mapping.WriteSettings(settings.Home);
         string[] secrets = [settings.Key, .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable).OfType<string>()];

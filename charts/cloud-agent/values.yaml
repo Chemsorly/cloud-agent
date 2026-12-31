@@ -1,0 +1,100 @@
+# Secrets are only named here. The chart creates none of them.
+
+image:
+  registry: docker.io/chemsorly
+  # For API and Controller. Sessions use the image that was built together with the Controller.
+  tag: latest
+  pullPolicy: Always
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  # For example for tools that restart on a new image or secret.
+  annotations: {}
+  podAnnotations: {}
+
+controller:
+  replicas: 2
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  annotations: {}
+  podAnnotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  # Name of the secret with the certificate. Empty: the ingress controller has one.
+  tlsSecret: ""
+
+database:
+  host: ""
+  port: 5432
+  name: cloud-agent
+  # Not through a pooler: LISTEN needs a connection of its own.
+  existingSecret: ""
+  usernameKey: username
+  passwordKey: password
+
+keys:
+  # Two long random values. All sessions depend on the first one: if it changes, running runners lose their access.
+  existingSecret: ""
+  masterKeyKey: master-key
+  controllerKeyKey: controller-key
+
+agents:
+  claude:
+    # Empty: the image that was built together with the Controller.
+    image: ""
+    # All values of this secret become variables of the pod, for example CLAUDE_CODE_OAUTH_TOKEN.
+    loginSecret: ""
+
+sessions:
+  # Without activity a session falls asleep. The next prompt wakes it up again.
+  idleTime: "01:00:00"
+  # The same when a newer session image is there.
+  idleTimeOutdated: "00:05:00"
+
+  # For new sessions. CPU in cores, memory in MiB, drive in GiB.
+  default:
+    cpuRequest: 0.25
+    cpuLimit: 2
+    memoryRequestMi: 1024
+    memoryLimitMi: 4096
+    driveGi: 5
+
+  # The most a session may get.
+  limit:
+    cpu: 4
+    memoryMi: 8192
+    driveGi: 20
+
+  temporaryDiskGi: 10
+
+  drive:
+    # Empty: the default of the cluster. The storage should be reachable from every node.
+    storageClass: ""
+    # ReadWriteOncePod is safer, if the storage can do it.
+    accessMode: ReadWriteOnce
+
+  root:
+    # Lets a session use sudo. It then runs in a user namespace, which needs Kubernetes 1.36 and Linux 6.3 on the node.
+    allowed: false
+    # Labels of the nodes that can do that. Empty: all of them.
+    nodeSelector: {}
+
+  network:
+    # Sessions reach the internet, but none of these addresses: usually everything private.
+    blockedRanges:
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+    blockedRangesV6:
+      - fc00::/7
+      - fe80::/10

@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Secret
+metadata: { name: database }
+stringData: { username: postgres, password: only-for-this-test }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: keys }
+stringData: { master-key: master-key-for-tests, controller-key: controller-key-for-tests }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env: [{ name: POSTGRES_PASSWORD, value: only-for-this-test }]
+          readinessProbe: { exec: { command: [pg_isready, -U, postgres] }, periodSeconds: 2 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
