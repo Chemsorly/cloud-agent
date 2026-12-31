@@ -229,6 +229,10 @@ public static class AcpContent
 {
     public static JsonObject Text(string text) => new() { ["type"] = "text", ["text"] = text };
 
+    /// <summary>A file the agent can open by itself.</summary>
+    public static JsonObject Link(string uri, string name, string mimeType, long size) =>
+        new() { ["type"] = "resource_link", ["uri"] = uri, ["name"] = name, ["mimeType"] = mimeType, ["size"] = size };
+
     public static JsonObject Image(byte[] data, string mimeType) =>
         new() { ["type"] = "image", ["data"] = Convert.ToBase64String(data), ["mimeType"] = mimeType };
 }

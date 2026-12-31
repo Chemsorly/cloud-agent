@@ -30,21 +30,29 @@ internal sealed class ApiClient(HttpClient http, RunnerSettings settings, ILogge
 
     public Task<Inbox> ReadInboxAsync(CancellationToken ct) => SendAsync<Inbox>(HttpMethod.Get, Routes.RunnerInbox, null, ct);
 
+    public Task<byte[]> ReadFileAsync(Guid file, CancellationToken ct) => SendAsync(
+        HttpMethod.Get, Routes.For(Routes.RunnerFile, settings.Session, file), null, response => response.Content.ReadAsByteArrayAsync(ct), ct);
+
     public static string Json<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, ContractJson.Options);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, string? json, CancellationToken ct)
+    private Task<T> SendAsync<T>(HttpMethod method, string route, string? json, CancellationToken ct) => SendAsync(
+        method, Routes.For(route, settings.Session), json,
+        async response => (await response.Content.ReadFromJsonAsync<T>(ContractJson.Options, ct))!, ct);
+
+    private async Task<T> SendAsync<T>(
+        HttpMethod method, string address, string? json, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
     {
         var pause = TimeSpan.FromMilliseconds(100);
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                using var request = new HttpRequestMessage(method, Routes.For(route, settings.Session));
+                using var request = new HttpRequestMessage(method, address);
                 if (json is not null)
                     request.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 using var response = await http.SendAsync(request, ct);
                 if (response.IsSuccessStatusCode)
-                    return (await response.Content.ReadFromJsonAsync<T>(ContractJson.Options, ct))!;
+                    return await read(response);
                 // Everything the API says about our request won't change by asking again.
                 if ((int)response.StatusCode is >= 400 and < 500 and not (408 or 429))
                     throw new RunnerRefusedException(response.StatusCode);

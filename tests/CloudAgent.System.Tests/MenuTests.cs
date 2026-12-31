@@ -109,6 +109,20 @@ public sealed class MenuTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         await Expect(limits).Not.ToContainTextAsync("42 %");
     }
 
+    [Fact]
+    public async Task A_full_drive_is_said_in_the_chat()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.SendAsync(Event(null, new DriveUsed(89)));
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await Expect(page.GetByLabel("Message")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Note)).ToHaveCountAsync(0);
+        await session.SendAsync(Event(null, new DriveUsed(93)));
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("The drive is 93 % full");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Make it larger" }).ClickAsync();
+        await Expect(page.GetByLabel("Drive in GB")).ToBeVisibleAsync();
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task A_session_is_renamed_gets_another_machine_and_is_deleted(bool phone)
     {

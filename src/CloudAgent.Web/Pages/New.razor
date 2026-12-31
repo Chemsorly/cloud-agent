@@ -23,7 +23,7 @@
                 }
             </div>
         }
-        <Composer Label="Task" Text="@_text" TextChanged="KeepAsync" OnSend="StartAsync" SendLabel="Start"
+        <Composer Label="Task" Text="@_text" TextChanged="KeepAsync" OnSend="StartAsync" SendLabel="Start" Files="_files"
                   Placeholder="Describe the task. You can close the browser once it is sent.">
             <ModelPicks Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == Agent)" Value="Model" ValueChanged="m => (_model, _isModelPicked) = (m, true)" />
         </Composer>
@@ -43,6 +43,7 @@
 </div>
 
 @code {
+    private readonly Attachments _files = new();
     private string? _text;
     private string? _problem;
     private string? _agent;
@@ -81,7 +82,7 @@
             _problem = "The server can't be reached. Your text is still here, try again.";
             return;
         }
-        NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text!), Model, _machine);
+        NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine);
         if (_last.Session is null || With(_last.Id, _last.Prompt) != _last.Session)
         {
             _last = (null, Guid.NewGuid(), Guid.NewGuid());

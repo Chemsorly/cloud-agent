@@ -88,6 +88,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
             lock (_lock)
                 return new Inbox([.. _inbox]);
         });
+        _api.MapGet(Routes.RunnerFile, (Guid file) => Files.TryGetValue(file, out var content) ? Results.Bytes(content) : Results.NotFound());
         _look = new HttpClient { BaseAddress = new Uri($"http://localhost:{_port}") };
         _look.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Key);
     }
@@ -100,6 +101,12 @@ internal sealed class RunnerProcess : IAsyncDisposable
     public bool Away { get; set; }
     public ModelChoice? Model { get; set; }
     public UserSettings? Settings { get; set; }
+
+    /// <summary>What people have attached.</summary>
+    public ConcurrentDictionary<Guid, byte[]> Files { get; } = [];
+
+    /// <summary>Called like the API does it.</summary>
+    public HttpClient Http => _look;
     public List<Guid> Starts { get; } = [];
     public HashSet<Guid> Withdrawn { get; } = [];
     public IReadOnlyList<EventData> Draft { get; private set; } = [];
@@ -145,9 +152,9 @@ internal sealed class RunnerProcess : IAsyncDisposable
         return _process.ExitCode;
     }
 
-    public Prompt Prompt(string text)
+    public Prompt Prompt(string text, params AttachedFile[] files)
     {
-        var prompt = new Prompt(Guid.NewGuid(), text);
+        var prompt = new Prompt(Guid.NewGuid(), text, files.Length > 0 ? files : null);
         Put(new InboxItem(0, InboxKind.Prompt, Prompt: prompt));
         return prompt;
     }

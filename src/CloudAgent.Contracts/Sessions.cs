@@ -6,7 +6,10 @@ namespace CloudAgent.Contracts;
 public sealed record Prompt(Guid Id, string Text, IReadOnlyList<AttachedFile>? Files = null);
 
 /// <param name="Size">In bytes.</param>
-public sealed record AttachedFile(Guid Id, string Name, string MediaType, long Size);
+public sealed record AttachedFile(Guid Id, string Name, string MediaType, long Size)
+{
+    public const long MostBytes = 25 * 1024 * 1024;
+}
 
 /// <param name="Fields">Null when the question was dismissed.</param>
 public sealed record Answer(string AskingId, IReadOnlyList<FieldAnswer>? Fields = null);

@@ -11,6 +11,7 @@ builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Tim
 builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient<ApiClient>(http => ApiClient.Configure(http, settings)).RemoveAllLoggers();
+builder.Services.AddSingleton<Workspace>();
 builder.Services.AddSingleton<Worker>();
 builder.Services.AddHostedService(services => services.GetRequiredService<Worker>());
 
@@ -29,5 +30,6 @@ app.MapPost(Routes.Look, (Worker worker) =>
     worker.Look();
     return Results.NoContent();
 });
+app.MapWorkspace();
 app.Run();
 return Environment.ExitCode;

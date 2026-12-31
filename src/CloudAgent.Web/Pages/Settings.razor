@@ -1,6 +1,7 @@
 @page "/settings"
 @inject Api Api
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 
 <PageTitle>Settings</PageTitle>
 <Header Title="Settings" />
@@ -200,6 +201,15 @@
         {
             _problem = Unreachable;
             return;
+        }
+        try
+        {
+            // Texts that were not sent.
+            await Js.InvokeVoidAsync("localStorage.clear");
+        }
+        catch (JSException)
+        {
+            // Not allowed, so there is nothing.
         }
         // Loads everything anew, so nothing of this person stays in memory.
         Navigation.NavigateTo("signed-out", forceLoad: true);

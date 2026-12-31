@@ -1,0 +1,19 @@
+<pre class="code"><code>@((MarkupString)_html)</code></pre>
+
+@code {
+    [Parameter, EditorRequired] public required string Text { get; set; }
+
+    /// <summary>A name or the ending of a file.</summary>
+    [Parameter] public string? Language { get; set; }
+
+    private string _html = "";
+    private (string, string?) _shown;
+
+    protected override void OnParametersSet()
+    {
+        if (_shown == (Text, Language))
+            return;
+        _shown = (Text, Language);
+        _html = CodeColors.ToHtml(Text, Language);
+    }
+}

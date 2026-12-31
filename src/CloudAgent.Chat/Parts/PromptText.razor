@@ -1,8 +1,20 @@
 <div class="me @(IsWaiting ? "wait" : null)">
-    <div class="own">@Of.Text</div>
+    @if (!string.IsNullOrWhiteSpace(Of.Text))
+    {
+        <div class="own">@Of.Text</div>
+    }
     @foreach (var file in Of.Files ?? [])
     {
-        <span class="file"><Icon Name="file" />@file.Name</span>
+        var address = Routes.For(Routes.File, file.Id);
+        @* The API decides by the name what is an image, and everything else is a download. *@
+        @if (Images.TypeOf(file.Name) is not null)
+        {
+            <a href="@address" target="_blank"><img class="thumb" src="@address" alt="@file.Name" loading="lazy" /></a>
+        }
+        else
+        {
+            <a class="file" href="@address" download="@file.Name"><Icon Name="file" />@file.Name</a>
+        }
     }
     @ChildContent
 </div>

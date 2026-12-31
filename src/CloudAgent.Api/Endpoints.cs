@@ -11,10 +11,12 @@ internal static class Endpoints
         browser.MapGet(Routes.Sessions, async (Owner owner, SessionStore store, CancellationToken ct) =>
             new SessionList(await store.ListAsync(owner, ct)));
 
-        browser.MapPost(Routes.Sessions, async (Owner owner, NewSession wanted, SessionStore store, CancellationToken ct) =>
+        browser.MapPost(Routes.Sessions, async (
+                Owner owner, NewSession wanted, SessionStore store, FileStore files, CancellationToken ct) =>
             !IsComplete(wanted.Prompt) ? Results.BadRequest()
-            : store.ProblemWith(wanted) is { } problem ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
-            : await store.CreateAsync(owner, wanted, ct) is { } session ? Results.Ok(session)
+            : store.ProblemWith(wanted) is { } problem ? Problem(problem)
+            : await files.CompleteAsync(owner, wanted.Prompt, ct) is not { } prompt ? Problem(FileMissing)
+            : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) is { } session ? Results.Ok(session)
             : Results.Conflict());
 
         browser.MapDelete(Routes.Session, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
@@ -26,14 +28,14 @@ internal static class Endpoints
         browser.MapPut(Routes.Machine, async (
                 Guid session, Owner owner, Machine machine, SessionStore store, CancellationToken ct) =>
             await store.ChangeMachineAsync(owner, session, machine, ct) is var (outcome, problem) && problem is not null
-                ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
+                ? Problem(problem)
                 : Answer(outcome));
 
         browser.MapGet(Routes.Settings, (Owner owner, SettingsStore store, CancellationToken ct) => store.ForBrowserAsync(owner, ct));
 
         browser.MapPut(Routes.Settings, async (Owner owner, UserSettings settings, SettingsStore store, CancellationToken ct) =>
             settings is not { Instructions: not null, Servers: not null, Variables: not null } ? Results.BadRequest()
-            : await store.StoreAsync(owner, settings, ct) is { } problem ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
+            : await store.StoreAsync(owner, settings, ct) is { } problem ? Problem(problem)
             : Results.NoContent());
 
         browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
@@ -51,8 +53,32 @@ internal static class Endpoints
             await stream.ReadBeforeAsync(owner, session, before, ct) is { } page ? Results.Ok(page) : Results.NotFound());
 
         browser.MapPost(Routes.Prompts, async (
-                Guid session, Owner owner, Prompt prompt, SessionStore store, CancellationToken ct) =>
-            IsComplete(prompt) ? Answer(await store.AddPromptAsync(owner, session, prompt, ct)) : Results.BadRequest());
+                Guid session, Owner owner, Prompt prompt, SessionStore store, FileStore files, CancellationToken ct) =>
+            !IsComplete(prompt) ? Results.BadRequest()
+            : await files.CompleteAsync(owner, prompt, ct) is { } complete ? Answer(await store.AddPromptAsync(owner, session, complete, ct))
+            : Problem(FileMissing));
+
+        browser.MapPut(Routes.File, (Guid file, string name, Owner owner, HttpRequest request, FileStore files, CancellationToken ct) =>
+            files.StoreAsync(owner, file, name, request, ct));
+
+        browser.MapGet(Routes.File, (Guid file, Owner owner, HttpContext context, FileStore files) =>
+            files.SendToBrowserAsync(context, owner, file));
+
+        browser.MapPost(Routes.Wake, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
+            Answer(await store.WakeAsync(owner, session, ct)));
+
+        browser.MapGet(Routes.SessionFolder, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFolder, Query(path),
+                answer => answer.ContentType = "application/json"));
+
+        browser.MapGet(Routes.SessionFile, (
+                Guid session, string? path, long? most, bool? download, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFile, Query(path) + (most is null ? "" : $"&most={most}"),
+                answer => FileAnswer.Describe(answer, NameOf(path) ?? "file", download == true)));
+
+        browser.MapGet(Routes.SessionArchive, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceArchive, Query(path),
+                answer => FileAnswer.Describe(answer, $"{NameOf(path) ?? "workspace"}.zip", isDownload: true)));
 
         browser.MapDelete(Routes.Prompt, async (
                 Guid session, Guid prompt, Owner owner, SessionStore store, CancellationToken ct) =>
@@ -92,12 +118,23 @@ internal static class Endpoints
 
         runner.MapGet(Routes.RunnerInbox, (Guid session, RunnerStore store, CancellationToken ct) =>
             store.ReadInboxAsync(session, ct));
+
+        runner.MapGet(Routes.RunnerFile, (Guid session, Guid file, HttpContext context, FileStore files) =>
+            files.SendToRunnerAsync(context, session, file));
     }
 
     public static void MapController(this WebApplication app) =>
         app.MapPost(Routes.Controller, (ControllerReport report, ControllerStore store, CancellationToken ct) =>
                 store.CompareAsync(report, ct))
             .WithMetadata(new CallerMetadata(Caller.Controller));
+
+    private const string FileMissing = "An attached file is not there any more. Attach it again.";
+
+    private static IResult Problem(string text) => Results.Text(text, statusCode: StatusCodes.Status400BadRequest);
+
+    private static string? NameOf(string? path) => path?.Split('/')[^1] is { Length: > 0 } name ? name : null;
+
+    private static string Query(string? path) => $"?path={Uri.EscapeDataString(path ?? "")}";
 
     private static bool IsComplete(Prompt? prompt) =>
         prompt is not null && (!string.IsNullOrWhiteSpace(prompt.Text) || prompt.Files is { Count: > 0 });

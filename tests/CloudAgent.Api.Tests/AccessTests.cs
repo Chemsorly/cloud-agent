@@ -22,9 +22,11 @@ public sealed class AccessTests(ApiFixture api)
 
     private static async Task<HttpResponseMessage> CallAsync(HttpClient client, HttpMethod method, string route, Guid session)
     {
-        var address = route.Replace("{session}", $"{session}").Replace("{prompt}", $"{Guid.NewGuid()}");
+        var address = route.Replace("{session}", $"{session}").Replace("{prompt}", $"{Guid.NewGuid()}").Replace("{file}", $"{Guid.NewGuid()}");
         if (route == Routes.Events)
             address += "?before=10";
+        if (route == Routes.File)
+            address += "?name=a.txt";
         Assert.DoesNotContain('{', address);
         // One body that is complete enough for every call.
         var content = JsonContent.Create(new

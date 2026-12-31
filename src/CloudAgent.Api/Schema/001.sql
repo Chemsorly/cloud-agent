@@ -31,6 +31,7 @@ create table sessions (
     pod_state     text not null default 'None',
     pod_problem   text,                         -- why the pod can't start
     pod_detail    text,
+    drive_used    int,                          -- in percent
     memory_out_at timestamptz                   -- when the pod last used too much memory
 );
 create index on sessions (owner, last_activity desc);
@@ -63,6 +64,21 @@ create table inbox (
     unique (session, prompt_id)
 );
 create index on inbox (session, id) where state = 'waiting';
+
+-- What people attach to a prompt. Without a session until the prompt is sent.
+create table files (
+    id         uuid primary key,
+    owner      text not null,
+    session    uuid references sessions on delete cascade,
+    name       text not null,
+    media_type text not null,
+    size       bigint not null,
+    content    bytea not null,
+    created_at timestamptz not null default now()
+);
+alter table files alter column content set storage external; -- most files are compressed already
+create index on files (session);
+create index on files (created_at) where session is null;
 
 -- Instructions, MCP servers and variables of a person. Values in it are encrypted.
 create table settings (

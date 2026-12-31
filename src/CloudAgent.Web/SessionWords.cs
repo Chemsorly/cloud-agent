@@ -77,6 +77,16 @@ public static class SessionWords
 
     public static string Memory(int mi) => $"{(mi / 1024m).ToString("0.##", English)} GB";
 
+    /// <summary>For example "3.4 MB".</summary>
+    public static string Bytes(long bytes)
+    {
+        var (value, unit) = ((double)bytes, 0);
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        while (value >= 1000 && unit < units.Length - 1)
+            (value, unit) = (value / 1024, unit + 1);
+        return $"{value.ToString(value < 10 && unit > 0 ? "0.#" : "0", English)} {units[unit]}";
+    }
+
     public static string ProcessorName(string architecture) => architecture switch
     {
         "amd64" => "x86",

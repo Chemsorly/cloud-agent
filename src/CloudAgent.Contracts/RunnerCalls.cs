@@ -42,7 +42,12 @@ public sealed record InboxItem(
 public enum InboxKind { Unknown, Prompt, Answer, Stop, Model }
 
 /// <summary>A folder of the workspace.</summary>
-public sealed record Folder(IReadOnlyList<FolderItem> Items);
+/// <param name="Items">Folders first, then by name.</param>
+/// <param name="Cut">There are more than are listed here.</param>
+public sealed record Folder(IReadOnlyList<FolderItem> Items, DriveSpace? Drive = null, bool? Cut = null);
 
-/// <param name="Size">In bytes, 0 for a folder.</param>
+/// <summary>In bytes.</summary>
+public sealed record DriveSpace(long Used, long Size);
+
+/// <param name="Size">In bytes, 0 for a folder and a link.</param>
 public sealed record FolderItem(string Name, bool IsFolder, long Size, DateTimeOffset Changed);

@@ -24,6 +24,7 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
     private Account _account = new(LoginState.Unknown);
     private SessionChanged _session = new();
     private int? _turn;
+    private int? _driveUsed;
     private bool _muted;
 
     /// <summary>There is something new to <see cref="Take"/>.</summary>
@@ -62,6 +63,15 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
     {
         lock (_lock)
             _muted = muted;
+    }
+
+    /// <param name="percent">How full the drive is.</param>
+    public void ReportDrive(int percent)
+    {
+        if (_driveUsed == percent)
+            return;
+        _driveUsed = percent;
+        Change(() => Log(new DriveUsed(percent)));
     }
 
     public void Ask(Asking asking) => Change(() =>
