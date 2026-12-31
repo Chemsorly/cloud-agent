@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>cloud-agent-runner</AssemblyName>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CloudAgent.Acp/CloudAgent.Acp.csproj" />
     <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudAgent.Runner.Tests" />
   </ItemGroup>
 </Project>

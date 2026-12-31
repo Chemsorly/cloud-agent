@@ -1,0 +1,192 @@
+using CloudAgent.Acp;
+using CloudAgent.Contracts;
+using CloudAgent.Runner.Agents;
+
+namespace CloudAgent.Runner;
+
+/// <summary>Takes what is in the inbox, and runs one turn after the other.</summary>
+internal sealed class Worker(
+    RunnerSettings settings, ApiClient api, IHostApplicationLifetime lifetime, ILoggerFactory loggers, TimeProvider time)
+    : BackgroundService
+{
+    private const long RawMessages = 20_000_000;
+    private static readonly TimeSpan LookAnyway = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(20);
+
+    private readonly ILogger _logger = loggers.CreateLogger<Worker>();
+    private readonly SemaphoreSlim _look = new(0, 1);
+    private readonly HashSet<long> _seen = [];
+
+    /// <summary>There may be something in the inbox.</summary>
+    public void Look()
+    {
+        try
+        {
+            _look.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // It is about to look anyway.
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stopping)
+    {
+        try
+        {
+            await RunAsync(stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // The normal end.
+        }
+        catch (Exception ex)
+        {
+            // Kubernetes starts the container again, and the API then sees that a turn was interrupted.
+            _logger.LogCritical(ex, "The runner can't go on");
+            Environment.ExitCode = 1;
+            lifetime.StopApplication();
+        }
+    }
+
+    private async Task RunAsync(CancellationToken stopping)
+    {
+        foreach (var folder in new[] { settings.Home, settings.Workspace, settings.Own })
+            Directory.CreateDirectory(folder);
+
+        var startId = Guid.NewGuid();
+        var session = await api.StartAsync(new RunnerStart(startId, "1"), stopping);
+        var mapping = AgentMapping.For(session.Agent);
+        mapping.WriteSettings(settings.Home);
+        string[] secrets = [settings.Key, .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable).OfType<string>()];
+
+        var chat = new Chat(mapping, time);
+        var sender = new Sender(api, chat, startId, secrets);
+        using var recorder = new AcpRecorder(Path.Combine(settings.Own, "acp.jsonl"), secrets, time, RawMessages);
+        await using var agent = new AgentSession(settings, mapping, chat, recorder, loggers.CreateLogger<AgentSession>());
+        agent.ChooseModel(session.Model);
+
+        // Goes on after "stopping": the last entries are still to be sent.
+        using var sending = new CancellationTokenSource();
+        var sent = sender.RunAsync(sending.Token);
+        var worked = WorkAsync(session.LastTurn, chat, sender, agent, stopping);
+        try
+        {
+            // Neither ends without a reason.
+            await await Task.WhenAny(sent, worked);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            chat.EndTurn(TurnEnd.Interrupted);
+            using var patience = new CancellationTokenSource(Farewell);
+            await sender.FlushAsync(patience.Token);
+            throw;
+        }
+        finally
+        {
+            await sending.CancelAsync();
+        }
+    }
+
+    private async Task WorkAsync(int turn, Chat chat, Sender sender, AgentSession agent, CancellationToken ct)
+    {
+        // Now, not with the first prompt: that saves time, and the models become known. An error shows again with the prompt.
+        _ = agent.StartAsync(ct).ContinueWith(
+            t => _logger.LogWarning(t.Exception, "The agent doesn't start"), TaskContinuationOptions.OnlyOnFaulted);
+
+        Turn? running = null;
+        while (true)
+        {
+            var inbox = await api.ReadInboxAsync(ct);
+            foreach (var item in inbox.Items.Where(i => i.Kind != InboxKind.Prompt && _seen.Add(i.Id)))
+            {
+                switch (item)
+                {
+                    case { Answer: { } answer }:
+                        agent.Answer(answer);
+                        break;
+                    case { Model: { } model }:
+                        agent.ChooseModel(model);
+                        break;
+                    case { Kind: InboxKind.Stop } when item.Turn == turn && running is { Done.IsCompleted: false } current:
+                        _ = StopTurnAsync(current, agent, ct);
+                        break;
+                    case { Kind: InboxKind.Unknown }:
+                        _logger.LogWarning("Unknown inbox item {Id}", item.Id);
+                        break;
+                }
+                sender.MarkHandled(item.Id);
+            }
+
+            if (running is null or { Done.IsCompleted: true } && inbox.Items.FirstOrDefault(i => i.Prompt is not null)?.Prompt is { } prompt)
+            {
+                chat.BeginTurn(turn + 1, prompt);
+                // Only when the API has this does the agent get the prompt. So it never runs twice.
+                if ((await sender.FlushAsync(ct)).Contains(prompt.Id))
+                {
+                    chat.ForgetTurn();
+                    continue;
+                }
+                turn++;
+                running = new Turn();
+                running.Done = RunTurnAsync(running, prompt, chat, agent, ct).ContinueWith(_ => Look(), ct);
+            }
+
+            await _look.WaitAsync(LookAnyway, ct);
+        }
+    }
+
+    private async Task RunTurnAsync(Turn turn, Prompt prompt, Chat chat, AgentSession agent, CancellationToken ct)
+    {
+        try
+        {
+            var reason = await agent.PromptAsync(prompt, ct);
+            var (end, detail) = reason switch
+            {
+                "end_turn" => (TurnEnd.Done, null),
+                "cancelled" => (TurnEnd.Cancelled, null),
+                _ => (TurnEnd.Failed, reason)
+            };
+            chat.EndTurn(end, detail);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The runner ends, and closes the turn itself.
+        }
+        catch (Exception) when (turn.IsStopping)
+        {
+            chat.EndTurn(TurnEnd.Cancelled);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The turn failed");
+            chat.EndTurn(TurnFailure.ReasonOf(ex), TurnFailure.TextOf(ex));
+        }
+    }
+
+    private async Task StopTurnAsync(Turn turn, AgentSession agent, CancellationToken ct)
+    {
+        turn.IsStopping = true;
+        try
+        {
+            await agent.CancelAsync(ct);
+            await turn.Done.WaitAsync(StopPatience, time, ct);
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException)
+        {
+            _logger.LogWarning("The agent doesn't stop, it is started again");
+            await agent.StopAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // The runner ends.
+        }
+    }
+
+    private sealed class Turn
+    {
+        public Task Done { get; set; } = Task.CompletedTask;
+        public volatile bool IsStopping;
+    }
+}

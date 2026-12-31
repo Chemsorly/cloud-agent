@@ -60,8 +60,11 @@ public enum ToolKind { Other, Read, Search, Change, Command, Web, Mcp, Subagent 
 
 public enum ToolState { Unknown, Running, Done, Failed, Cancelled, Interrupted }
 
+/// <summary>A changed part of a file, or the whole file when it is small.</summary>
 /// <param name="OldText">Null for a new file.</param>
-public sealed record FileDiff(string Path, string? OldText, string NewText);
+/// <param name="Line">Where the part begins, when that is known. Counts from 1.</param>
+/// <param name="Cut">The change was longer than what is kept.</param>
+public sealed record FileDiff(string Path, string? OldText, string NewText, int? Line = null, bool? Cut = null);
 
 /// <summary>The agent waits for the person in front of the chat.</summary>
 /// <param name="ToolCallId">The tool call that asks, when there is one.</param>
@@ -101,8 +104,17 @@ public sealed record Usage(long ContextUsed, long ContextSize, Cost? Cost = null
 
 public sealed record Cost(decimal Amount, string Currency);
 
-/// <summary>State of the login. Belongs to the login, not to the session, so it is not part of the chat log.</summary>
-public sealed record Account(LoginState Login, IReadOnlyList<AccountLimit>? Limits = null) : EventData;
+/// <summary>
+/// State of the login. Belongs to the login, not to the session, so it is not part of the chat log. A property that is null is not
+/// known yet and changes nothing.
+/// </summary>
+/// <param name="Models">What this login can use.</param>
+/// <param name="Efforts">The levels of effort, empty for an agent without them.</param>
+public sealed record Account(
+    LoginState Login, IReadOnlyList<AccountLimit>? Limits = null, IReadOnlyList<AgentOption>? Models = null,
+    IReadOnlyList<AgentOption>? Efforts = null) : EventData;
+
+public sealed record AgentOption(string Id, string Name, string? Description = null);
 
 public enum LoginState { Unknown, Valid, Expired }
 

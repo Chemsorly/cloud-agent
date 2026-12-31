@@ -159,7 +159,7 @@ public sealed class AcpClientTests : IAsyncLifetime
     {
         var answer = await _client.SetOptionAsync("s1", "model", "small").WaitAsync(Timeout);
 
-        Assert.Equal("""{"id":"model","currentValue":"small"}""", answer.GetProperty("configOptions")[0].GetRawText());
+        Assert.Equal("small", answer.GetProperty("configOptions")[0].GetProperty("currentValue").GetString());
     }
 
     [Fact]

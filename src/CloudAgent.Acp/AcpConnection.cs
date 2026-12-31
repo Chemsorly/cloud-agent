@@ -151,7 +151,7 @@ public sealed class AcpConnection : IAsyncDisposable
         JsonElement message;
         try
         {
-            using var document = JsonDocument.Parse(line);
+            using var document = JsonDocument.Parse(BrokenText.Repair(line));
             message = document.RootElement.Clone();
         }
         catch (JsonException)

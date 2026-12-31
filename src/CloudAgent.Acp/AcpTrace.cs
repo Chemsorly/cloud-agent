@@ -21,15 +21,23 @@ public sealed class AcpRecorder : IAcpTrace, IDisposable
 {
     private const string Mask = "<hidden>";
     private readonly Lock _lock = new();
-    private readonly StreamWriter _writer;
+    private readonly string _path;
+    private readonly long? _keep;
     private readonly TimeProvider _time;
     private readonly string[] _secrets;
+    private StreamWriter _writer;
 
+    /// <param name="keep">
+    /// Goes on with an existing file and keeps about this many bytes of the newest messages, in two files. Null starts a new file
+    /// that grows without limit.
+    /// </param>
     /// <param name="secrets">Values that must never reach the file; each occurrence is replaced.</param>
-    public AcpRecorder(string path, IEnumerable<string>? secrets = null, TimeProvider? time = null)
+    public AcpRecorder(string path, IEnumerable<string>? secrets = null, TimeProvider? time = null, long? keep = null)
     {
+        _path = path;
+        _keep = keep;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        _writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        _writer = Open(append: keep is not null);
         _time = time ?? TimeProvider.System;
         _secrets = secrets?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? [];
     }
@@ -58,8 +66,18 @@ public sealed class AcpRecorder : IAcpTrace, IDisposable
         }
 
         lock (_lock)
+        {
+            if (_writer.BaseStream.Position > _keep / 2)
+            {
+                _writer.Dispose();
+                File.Move(_path, $"{_path}.old", overwrite: true);
+                _writer = Open(append: false);
+            }
             _writer.WriteLine(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+        }
     }
+
+    private StreamWriter Open(bool append) => new(_path, append, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
 
     private static bool IsJson(string line)
     {
