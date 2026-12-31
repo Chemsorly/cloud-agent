@@ -5,6 +5,8 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
+// A line for every request would hide what matters: runners and Controller ask all the time.
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 var settings = ApiSettings.From(builder.Configuration);
 
 builder.WebHost.ConfigureKestrel(kestrel =>

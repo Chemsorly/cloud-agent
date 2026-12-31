@@ -29,7 +29,9 @@ internal static class EnvironmentText
                   + "packages into your home, where they stay; run `. ~/.user-apt/env` in the shell that needs them."
                 : "- Installing: there is no root and no sudo. `user-apt install <package>` installs Ubuntu packages into your home, where they "
                   + "stay; run `. ~/.user-apt/env` in the shell that needs them. Tools like npm and pip have to install into your home too.",
-            "- Network: the internet is open, private networks are not."
+            "- Network: the internet is open, private networks are not.",
+            "- The person has no terminal here, so commands like `/model` or `/config` mean nothing to them. Model, effort and machine are changed "
+            + "in the app around this chat."
         };
         if (settings.Variables.Count > 0)
             lines.Add($"- Environment variables the person has set for you: {Names(settings.Variables.Select(v => v.Name))}. "
