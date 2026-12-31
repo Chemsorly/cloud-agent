@@ -14,8 +14,12 @@ create table sessions (
     last_activity timestamptz not null default now(),
     last_seq      bigint not null default 0,
     seen_seq      bigint not null default 0,
+    seen_at       timestamptz,
     last_turn     int not null default 0,
     open_turn     int,                          -- null: no turn is running
+    turn_since    timestamptz,                  -- when the open turn began
+    last_end      text,                         -- how the last turn ended
+    last_line     text,                         -- for the list of sessions
     open_askings  text[] not null default '{}', -- ids of questions without an answer
     runner_start  uuid,                         -- null: no runner has started since the session woke up
     runner_batch  bigint not null default 0,    -- last batch of this start

@@ -20,12 +20,12 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await using (var connection = await database.OpenConnectionAsync(ct))
             await connection.ExecuteAsync(
                 """
-                insert into sessions (id, owner, agent, model, effort, machine, awake) values ($1, $2, $3, $4, $5, $6::json, true)
+                insert into sessions (id, owner, agent, model, effort, machine, awake, name) values ($1, $2, $3, $4, $5, $6::json, true, $7)
                 on conflict do nothing
                 """,
                 [
                     wanted.Id, owner.Id, wanted.Agent, wanted.Model?.Model, wanted.Model?.Effort,
-                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine)
+                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text)
                 ], ct);
 
         // If this fails, the browser sends the same again and both steps are repeated without harm.
@@ -103,6 +103,20 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         return Outcome.Done;
     }
 
+    /// <summary>Only ever moves forward: two devices may tell in any order.</summary>
+    public async Task<Outcome> MarkSeenAsync(Owner owner, Guid id, long seq, CancellationToken ct)
+    {
+        await using var connection = await database.OpenConnectionAsync(ct);
+        var known = await connection.QueryAsync(
+            """
+            with change as (
+                update sessions set seen_seq = least($3, last_seq), seen_at = now() where id = $1 and owner = $2 and seen_seq < least($3, last_seq)
+                returning id)
+            select (select pg_notify('session', id::text) from change)::text, id from sessions where id = $1 and owner = $2
+            """, [id, owner.Id, seq], r => r.Get<Guid>("id"), ct);
+        return known is [] ? Outcome.NotFound : Outcome.Done;
+    }
+
     public async Task<Outcome> StopAsync(Owner owner, Guid id, CancellationToken ct)
     {
         await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
@@ -148,7 +162,9 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             AwakeUntil(row),
             row.Get<string>("waiting") is null ? null : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)],
             row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
-            row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null), ct);
+            row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
+            row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
+            row.Get<DateTimeOffset?>("seen_at")), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

@@ -64,6 +64,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
         if (batch.Events.Select(e => e.Read()).OfType<TurnEnded>().Any(e => e.Reason == TurnEnd.Interrupted))
             await session.RescueAnswersAsync(ct);
 
+        session.LastLine = batch.Draft.Select(e => OneLine.Of(e.Read())).LastOrDefault(l => l is not null) ?? session.LastLine;
         session.RunnerBatch = batch.Number;
         session.Active = batch.Events.Count > 0 || batch.Draft.Count > 0;
         await session.SaveAsync(ct);
@@ -127,7 +128,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
                 return true;
         }
 
-        session.Append(entry.Time, entry.Turn, entry.Type, entry.Data);
+        session.Append(entry, entry.Time);
         return true;
     }
 }

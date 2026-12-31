@@ -6,17 +6,28 @@ public sealed record NewSession(Guid Id, string Agent, Prompt Prompt, ModelChoic
 
 public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 
-/// <param name="Name">Null until the agent gives one.</param>
+/// <param name="Name">The beginning of the first prompt, until the agent gives a better one.</param>
 /// <param name="LastSeq">Of the newest entry in the chat log.</param>
 /// <param name="SeenSeq">Of the newest entry that was seen, on any device.</param>
 /// <param name="AwakeUntil">When the session falls asleep if nothing happens.</param>
 /// <param name="Waiting">Prompts the agent hasn't started yet, oldest first.</param>
 /// <param name="Problem">Set when the pod can't start.</param>
 /// <param name="ProblemDetail">What the cluster says about it.</param>
+/// <param name="LastLine">What the agent said or did last, shortened to one line of plain text.</param>
+/// <param name="LastEnd">How the last turn ended. Null while one is running.</param>
+/// <param name="WorkingSince">When the running turn began.</param>
+/// <param name="SeenAt">When <paramref name="SeenSeq"/> was last moved.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
-    PodProblem? Problem = null, string? ProblemDetail = null);
+    PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
+    DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null);
+
+/// <param name="Seq">Everything up to this entry was on a screen.</param>
+public sealed record Seen(long Seq);
+
+/// <summary>What a browser gets from <see cref="Routes.SessionsStream"/>: first all sessions, then what has changed.</summary>
+public sealed record SessionListPart(IReadOnlyList<SessionInfo> Changed, IReadOnlyList<Guid>? Gone = null);
 
 public enum SessionState
 {

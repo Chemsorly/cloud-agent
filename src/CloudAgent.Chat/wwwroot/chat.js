@@ -32,7 +32,14 @@ export function follow(box, listener) {
     box.addEventListener('scroll', scrolled, { passive: true });
     resized.observe(box);
     resized.observe(content);
-    toEnd();
+    const line = box.querySelector('.since');
+    if (line) {
+        atEnd = false;
+        box.scrollTop = line.offsetTop - 90;
+        scrolled();
+    } else {
+        toEnd();
+    }
     loadOlder();
     return {
         toEnd,
@@ -43,6 +50,15 @@ export function follow(box, listener) {
         }
     };
 }
+
+// Enter sends, except on a phone: its keyboard has no other way to begin a new line.
+document.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches?.('[data-send]')
+        && matchMedia('(pointer: fine)').matches) {
+        event.preventDefault();
+        event.target.form.requestSubmit();
+    }
+});
 
 document.addEventListener('click', async event => {
     const button = event.target.closest?.('[data-copy]');

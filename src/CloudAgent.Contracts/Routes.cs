@@ -12,6 +12,12 @@ public static partial class Routes
 
     /// <summary>GET: <see cref="SessionList"/>. POST: <see cref="NewSession"/>, answered with <see cref="SessionInfo"/>.</summary>
     public const string Sessions = "/api/sessions";
+    /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
+    public const string SessionsStream = "/api/sessions/stream";
+
+    /// <summary>PUT <see cref="Contracts.Seen"/>. Counts for all devices.</summary>
+    public const string Seen = "/api/sessions/{session}/seen";
+
     /// <summary>
     /// GET, server-sent events: a <see cref="StreamPart"/> with everything after <c>?after=N</c>, then one with every change.
     /// Without N it begins with the newest entries, and older ones come from <see cref="Events"/>. An

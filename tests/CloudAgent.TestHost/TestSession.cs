@@ -34,9 +34,9 @@ public sealed class TestSession
     public static string Key(Guid session) => Convert.ToHexStringLower(HMACSHA256.HashData(
         Encoding.UTF8.GetBytes(Replica.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
 
-    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello")
+    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello", string? user = null)
     {
-        var session = new TestSession(postgres, browser, runner, $"user-{Guid.NewGuid():N}", prompt);
+        var session = new TestSession(postgres, browser, runner, user ?? $"user-{Guid.NewGuid():N}", prompt);
         (await session.Browser.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options)).EnsureSuccessStatusCode();
         if (start)
             await session.StartRunnerAsync();

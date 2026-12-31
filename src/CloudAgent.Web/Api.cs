@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
@@ -13,12 +14,6 @@ public sealed class Api(HttpClient http, AppVersion version)
     /// <summary>The API sends a sign of life every 15 seconds.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(35);
 
-    public async Task<IReadOnlyList<SessionInfo>> SessionsAsync(CancellationToken ct = default)
-    {
-        using var response = await SendAsync(HttpMethod.Get, Routes.Sessions, null, ct);
-        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SessionList>(ContractJson.Options, ct))!.Sessions;
-    }
-
     public async Task CreateAsync(NewSession session)
     {
         using var response = await SendAsync(HttpMethod.Post, Routes.Sessions, session);
@@ -31,6 +26,37 @@ public sealed class Api(HttpClient http, AppVersion version)
         response.EnsureSuccessStatusCode();
     }
 
+    /// <summary>Does nothing when the agent has it already.</summary>
+    public async Task WithdrawAsync(Guid session, Guid prompt)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.Prompt, session, prompt), null);
+        if (response.StatusCode != HttpStatusCode.Conflict)
+            response.EnsureSuccessStatusCode();
+    }
+
+    public async Task StopAsync(Guid session)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Stop, session), null);
+        if (response.StatusCode != HttpStatusCode.Conflict)
+            response.EnsureSuccessStatusCode();
+    }
+
+    /// <returns>False when somebody else was faster.</returns>
+    public async Task<bool> AnswerAsync(Guid session, Answer answer)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Answers, session), answer);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    public async Task MarkSeenAsync(Guid session, long seq)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.Seen, session), new Seen(seq));
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task<EventPage> ReadBeforeAsync(Guid session, long before)
     {
         using var response = await SendAsync(HttpMethod.Get, $"{Routes.For(Routes.Events, session)}?before={before}", null);
@@ -38,12 +64,18 @@ public sealed class Api(HttpClient http, AppVersion version)
     }
 
     /// <summary>Everything after <paramref name="after"/>, or the newest entries when that is 0, and then what is new, until the connection ends.</summary>
-    public async IAsyncEnumerable<StreamPart> FollowAsync(
-        Guid session, long after, [EnumeratorCancellation] CancellationToken ct)
+    public IAsyncEnumerable<StreamPart> FollowAsync(Guid session, long after, CancellationToken ct) =>
+        FollowAsync<StreamPart>(Routes.For(Routes.Stream, session) + (after > 0 ? $"?after={after}" : ""), ct);
+
+    /// <summary>All sessions, and then what changes, until the connection ends.</summary>
+    public IAsyncEnumerable<SessionListPart> FollowListAsync(CancellationToken ct) =>
+        FollowAsync<SessionListPart>(Routes.SessionsStream, ct);
+
+    private async IAsyncEnumerable<T> FollowAsync<T>(string address, [EnumeratorCancellation] CancellationToken ct)
     {
         using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
         silence.CancelAfter(Silence);
-        using var request = new HttpRequestMessage(HttpMethod.Get, Routes.For(Routes.Stream, session) + (after > 0 ? $"?after={after}" : ""));
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
         request.SetBrowserResponseStreamingEnabled(true);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, silence.Token);
         version.Compare(response);
@@ -52,7 +84,7 @@ public sealed class Api(HttpClient http, AppVersion version)
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(silence.Token))
         {
             silence.CancelAfter(Silence);
-            yield return JsonSerializer.Deserialize<StreamPart>(item.Data, ContractJson.Options)!;
+            yield return JsonSerializer.Deserialize<T>(item.Data, ContractJson.Options)!;
         }
     }
 

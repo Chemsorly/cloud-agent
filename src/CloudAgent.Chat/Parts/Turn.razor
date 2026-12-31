@@ -1,9 +1,11 @@
 @if (Of.Prompt is { Data: TurnStarted { Prompt: var prompt } })
 {
+    @Line(Of.Prompt.Seq)
     <PromptText Of="prompt" />
 }
 @if (Of.Work.Count > 0)
 {
+    @Line(ItemsOf(Of.Work[0])[0].Seq)
     <div class="steps">
         <Fold>
             <Line>
@@ -18,27 +20,61 @@
     </div>
 }
 @Show(Of.Parts)
+@if (Of.End is { Data: TurnEnded end })
+{
+    @Line(Of.End.Seq, end.Reason != TurnEnd.Done)
+    <TurnEndNote Of="end" Actions="EndActions?.Invoke(end)" />
+}
 
 @code {
     [Parameter, EditorRequired] public required ChatTurn Of { get; set; }
+    [Parameter] public EventCallback<Answer> OnAnswer { get; set; }
 
-    private ChatTurn? _drawn;
+    /// <summary>What can be done after a turn that went wrong. Only for the last one.</summary>
+    [Parameter] public RenderFragment<TurnEnded>? EndActions { get; set; }
+
+    /// <summary>The line "New since" comes before the first thing with a higher number.</summary>
+    [Parameter] public NewSince? New { get; set; }
+
+    private (ChatTurn?, bool, NewSince?, long) _drawn;
+    private bool _hasLine;
 
     protected override bool ShouldRender()
     {
-        var isNew = !ReferenceEquals(_drawn, Of);
-        _drawn = Of;
+        var now = (Of, EndActions is not null, New, Before);
+        var isNew = _drawn != now;
+        _drawn = now;
+        _hasLine = false;
         return isNew;
     }
+
+    private RenderFragment Line(long seq, bool isShown = true) => __builder =>
+    {
+        // Something without a number is being written right now, so it is new for everybody.
+        if (New is null || _hasLine || !isShown || seq <= New.Seq || seq == 0 || Before > New.Seq)
+            return;
+        _hasLine = true;
+        <div class="since" role="separator">New since @New.Time.ToLocalTime().ToString("HH:mm")</div>
+    };
+
+    /// <summary>Number of the last entry of the turn before. When that is new already, the line is there.</summary>
+    [Parameter] public long Before { get; set; }
 
     private RenderFragment Show(IReadOnlyList<TurnPart> parts) => __builder =>
     {
         foreach (var part in parts)
         {
+            if (ReferenceEquals(parts, Of.Parts))
+            {
+                @Line(ItemsOf(part)[0].Seq)
+            }
             switch (part)
             {
                 case TextPart { Item: { Data: AgentText text } item }:
                     <MarkdownText @key="part.Key" Text="@text.Text" IsDraft="item.IsDraft" />
+                    break;
+                case AskingPart { Item.Data: Asking asking }:
+                    <AskCard @key="part.Key" Of="asking" OnAnswer="OnAnswer" />
                     break;
                 case StepsPart steps:
                     <Steps @key="part.Key" List="steps.Steps" />

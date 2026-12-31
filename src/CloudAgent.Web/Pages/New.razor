@@ -1,0 +1,53 @@
+@page "/"
+@page "/new"
+@inject Api Api
+@inject UnsentTexts Unsent
+@inject NavigationManager Navigation
+
+<PageTitle>Cloud Agent</PageTitle>
+<Header Title="New session" />
+<div class="scroll">
+    <div class="page">
+        <h2>What should the agent do?</h2>
+        <Composer Label="Task" Text="@_text" TextChanged="KeepAsync" OnSend="StartAsync" SendLabel="Start"
+                  Placeholder="Describe the task. You can close the browser once it is sent." />
+        @if (_isFailed)
+        {
+            <Note Kind="bad" Title="The session was not started" Text="The server can't be reached. Your text is still here, try again." />
+        }
+    </div>
+</div>
+
+@code {
+    private string? _text;
+    private bool _isFailed;
+
+    // The same for every try, so a session whose answer got lost isn't started twice.
+    private (string? Text, Guid Session, Guid Prompt) _ids;
+
+    protected override async Task OnInitializedAsync() => _text = await Unsent.ReadAsync(null);
+
+    private Task KeepAsync(string? text)
+    {
+        _text = text;
+        return Unsent.KeepAsync(null, text);
+    }
+
+    private async Task StartAsync()
+    {
+        if (_ids.Text != _text)
+            _ids = (_text, Guid.NewGuid(), Guid.NewGuid());
+        try
+        {
+            await Api.CreateAsync(new NewSession(_ids.Session, "claude", new Prompt(_ids.Prompt, _text!)));
+        }
+        catch (HttpRequestException)
+        {
+            _isFailed = true;
+            return;
+        }
+        await Unsent.KeepAsync(null, null);
+        // Going back leads to the list, not to an empty form.
+        Navigation.NavigateTo($"s/{_ids.Session}", replace: true);
+    }
+}

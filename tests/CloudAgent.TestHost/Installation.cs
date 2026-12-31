@@ -57,8 +57,9 @@ public sealed class Installation : IAsyncDisposable
     }
 
     /// <param name="prompt">With real runners: the first word picks what the scripted agent does.</param>
-    public Task<TestSession> NewSessionAsync(string prompt = "Hello") => TestSession.CreateAsync(
-        Postgres, _replicas[0], _replicas[1], start: _controller == Task.CompletedTask, prompt);
+    /// <param name="user">Null for somebody new.</param>
+    public Task<TestSession> NewSessionAsync(string prompt = "Hello", string? user = null) => TestSession.CreateAsync(
+        Postgres, _replicas[0], _replicas[1], start: _controller == Task.CompletedTask, prompt, user);
 
     /// <summary>Ends a replica and starts another one, like an update does.</summary>
     public async Task ReplaceAsync(Replica replica)

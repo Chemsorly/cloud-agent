@@ -1,0 +1,65 @@
+@inject SessionListFeed Feed
+@implements IDisposable
+
+<nav class="list" aria-label="Sessions">
+    @if (Feed.IsLost)
+    {
+        <p class="lost" role="status">No connection. Trying again…</p>
+    }
+    @if (Feed.Sessions is { Count: 0 })
+    {
+        <p class="muted empty">No sessions yet.</p>
+    }
+    @foreach (var group in (Feed.Sessions ?? []).GroupBy(s => s.Group(Shown)).OrderBy(g => g.Key))
+    {
+        <section @key="group.Key">
+            <h2>@Titles[(int)group.Key]</h2>
+            <ul>
+                @foreach (var session in group)
+                {
+                    <li @key="session.Id">
+                        <a class="row @(session.IsNew(Shown) ? "new" : null)" href="s/@session.Id" aria-current="@(session.Id == Shown ? "page" : null)">
+                            <i class="dot @session.Light()" role="img" aria-label="@session.State()"></i>
+                            <b>@(session.Name ?? "New session")</b>
+                            <time class="num">@Time(session)</time>
+                            <AgentMark Agent="@session.Agent" />
+                            <small>@session.Line()</small>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</nav>
+
+@code {
+    private static readonly string[] Titles = ["Needs you", "Working", "Earlier"];
+
+    /// <summary>The session on the screen.</summary>
+    [Parameter] public Guid? Shown { get; set; }
+
+    private readonly PeriodicTimer _clock = new(TimeSpan.FromSeconds(30));
+
+    protected override void OnInitialized()
+    {
+        Feed.Changed += StateHasChanged;
+        _ = Feed.RunAsync();
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        while (await _clock.WaitForNextTickAsync())
+            StateHasChanged();
+    }
+
+    private static string Time(SessionInfo session) => session is { State: SessionState.Working, WorkingSince: { } since }
+        ? SessionWords.Ago(since, DateTimeOffset.UtcNow)
+        : SessionWords.Ago(session.LastActivity, DateTimeOffset.UtcNow);
+
+    public void Dispose()
+    {
+        Feed.Changed -= StateHasChanged;
+        _clock.Dispose();
+    }
+}

@@ -1,0 +1,230 @@
+using CloudAgent.Contracts;
+using CloudAgent.TestHost;
+using Microsoft.Playwright;
+using static CloudAgent.TestHost.TestSession;
+using static Microsoft.Playwright.Assertions;
+
+namespace CloudAgent.System.Tests;
+
+/// <summary>The list, the header, and everything somebody can do in a chat.</summary>
+public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunners>
+{
+    private readonly Installation _system = fixture.System;
+
+    private async Task<IPage> OpenAsync(string user, string path = "", bool phone = false, ColorScheme colors = ColorScheme.Light) =>
+        await (await Shared.Browsers).OpenAsync($"{_system.Address}/{path}", user, phone: phone, colors: colors);
+
+    private static Question Ask(string id) => new(id, "Should I make the test file smaller too?",
+        [new AskingField("size", "", [new Choice("50", "Yes, 50 MB"), new Choice("200", "No, keep it")], false, true)], AskingState.Open);
+
+    private static ILocator Rows(IPage page, string group) =>
+        page.Locator(".list section").Filter(new() { HasText = group }).GetByRole(AriaRole.Link);
+
+    [Fact]
+    public async Task The_list_shows_live_what_needs_somebody()
+    {
+        var user = $"user-{Guid.NewGuid():N}";
+        var asking = await _system.NewSessionAsync("Fix the upload test", user);
+        var working = await _system.NewSessionAsync("Compare backups", user);
+        var page = await OpenAsync(user);
+        await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
+
+        await asking.BeginTurnAsync();
+        await working.BeginTurnAsync();
+        await Expect(Rows(page, "Working")).ToHaveCountAsync(2);
+        await working.SendAsync(working.Batch() with
+        {
+            Draft = [new Entry(1, "text", new AgentText("m1", "## The *prices*\nare there").ToJson())]
+        });
+        await asking.SendAsync(Event(1, Ask("q1")));
+
+        await Expect(Rows(page, "Needs you")).ToContainTextAsync(["Fix the upload test"]);
+        await Expect(Rows(page, "Needs you")).ToContainTextAsync(["Should I make the test file smaller too?"]);
+        await Expect(Rows(page, "Working")).ToContainTextAsync(["Compare backups"]);
+        await Expect(Rows(page, "Working")).ToContainTextAsync(["The prices"]);
+    }
+
+    [Fact]
+    public async Task What_was_read_on_one_device_is_not_new_on_another()
+    {
+        var session = await _system.NewSessionAsync("Compare backups");
+        var second = await OpenAsync(session.User);
+        await Expect(Rows(second, "Compare backups")).ToHaveCountAsync(1);
+
+        await session.BeginTurnAsync();
+        await session.SendAsync(Event(1, new AgentText("m1", "One")), Event(1, new TurnEnded(TurnEnd.Done)));
+        await Expect(Rows(second, "Needs you")).ToHaveCountAsync(1);
+        await Expect(second.Locator(".row.new")).ToHaveCountAsync(1);
+
+        var first = await OpenAsync(session.User, $"s/{session.Id}");
+        await Expect(first.Locator(".say")).ToHaveTextAsync("One");
+        await Expect(first.Locator(".since")).ToHaveCountAsync(0);
+        await Expect(Rows(second, "Earlier")).ToHaveCountAsync(1);
+        await Expect(second.Locator(".row.new")).ToHaveCountAsync(0);
+        await first.Context.CloseAsync();
+
+        // While nobody looks. The chat then opens where somebody stopped.
+        await session.SendAsync(Event(2, new TurnStarted(await session.PromptAsync("More"))), Event(2, new AgentText("m2", "Two")));
+        await second.Locator(".row").ClickAsync();
+        await Expect(second.Locator(".say")).ToHaveTextAsync(["One", "Two"]);
+        await Expect(second.Locator(".since")).ToHaveCountAsync(1);
+        Assert.True(await second.EvaluateAsync<bool>(
+            "() => !!(document.querySelector('.since').compareDocumentPosition(document.querySelectorAll('.me')[1]) & 4)"));
+    }
+
+    [Fact]
+    public async Task A_question_is_answered_on_one_device_and_closed_on_all()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        await session.SendAsync(Event(1, Ask("q1")));
+        var first = await OpenAsync(session.User, $"s/{session.Id}");
+        var second = await OpenAsync(session.User, $"s/{session.Id}", phone: true);
+        foreach (var page in new[] { first, second })
+            await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Waiting for you");
+
+        await Expect(first.GetByText("Send answer")).ToBeDisabledAsync();
+        await first.GetByText("Yes, 50 MB").ClickAsync();
+        await first.GetByText("Send answer").ClickAsync();
+        foreach (var page in new[] { first, second })
+        {
+            await Expect(page.Locator(".asked")).ToContainTextAsync("Yes, 50 MB");
+            await Expect(page.Locator(".askcard")).ToHaveCountAsync(0);
+        }
+        Assert.Equal(["50"], (await session.InboxAsync()).Single().Answer!.Fields!.Single().Values);
+    }
+
+    [Fact]
+    public async Task A_message_can_be_withdrawn_and_a_turn_stopped()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await page.GetByLabel("Message").FillAsync("Not that");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+        await Expect(page.Locator(".me.wait")).ToHaveCountAsync(1);
+        await Expect(page.GetByLabel("Message")).ToHaveValueAsync("");
+
+        await page.GetByText("Withdraw").ClickAsync();
+        await Expect(page.Locator(".me.wait")).ToHaveCountAsync(0);
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Stop" }).ClickAsync();
+        await Steps.UntilAsync(async () => (await session.InboxAsync()).Any(i => i.Kind == InboxKind.Stop));
+        await session.SendAsync(Event(1, new TurnEnded(TurnEnd.Cancelled)));
+        await Expect(page.Locator(".ended")).ToHaveTextAsync("Stopped");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Stop" })).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task A_text_that_was_not_sent_is_still_there_later()
+    {
+        var session = await _system.NewSessionAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await page.GetByLabel("Message").FillAsync("Half a thought");
+        await page.ReloadAsync();
+        await Expect(page.GetByLabel("Message")).ToHaveValueAsync("Half a thought");
+
+        // An open connection isn't cut by this, only the next one fails.
+        await page.Context.SetOfflineAsync(true);
+        await page.EvaluateAsync("dispatchEvent(new Event('online'))");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("Not sent");
+        await Expect(page.GetByLabel("Message")).ToHaveValueAsync("Half a thought");
+        await Expect(page.Locator(".head").GetByRole(AriaRole.Status)).ToContainTextAsync("No connection");
+
+        await page.Context.SetOfflineAsync(false);
+        await Expect(page.Locator(".head").GetByRole(AriaRole.Status)).ToHaveTextAsync("Awake");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+        await Expect(page.Locator(".me.wait .own").Last).ToHaveTextAsync("Half a thought");
+        await Expect(page.GetByLabel("Message")).ToHaveValueAsync("");
+    }
+
+    [Theory]
+    [InlineData(TurnEnd.Failed, "The agent reported an error"), InlineData(TurnEnd.LimitReached, "The limit of this subscription is used up")]
+    [InlineData(TurnEnd.LoginExpired, "The agent is not logged in any more")]
+    public async Task A_turn_that_went_wrong_says_why_and_can_be_tried_again(TurnEnd reason, string title)
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        await session.SendAsync(Event(1, new TurnEnded(reason, "Details of the agent")));
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync(title);
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("Details of the agent");
+
+        await page.GetByText("Try again").ClickAsync();
+        await Expect(page.Locator(".me.wait .own")).ToHaveTextAsync("Continue.");
+        await Expect(page.GetByText("Try again")).ToHaveCountAsync(0);
+    }
+
+    [Theory, InlineData(false, ColorScheme.Light), InlineData(false, ColorScheme.Dark), InlineData(true, ColorScheme.Light), InlineData(true, ColorScheme.Dark)]
+    public async Task Every_page_fits_on_the_screen(bool phone, ColorScheme colors)
+    {
+        var user = $"user-{Guid.NewGuid():N}";
+        var session = await _system.NewSessionAsync("Compare the common ways to back up family photos at home, with a very long first line", user);
+        await session.BeginTurnAsync();
+        await session.SendAsync(
+            Event(1, new ToolCall("t1", ToolKind.Command, "Bash", "python cost_model.py --years 5 --with-a-very-long-parameter", ToolState.Done, Output: "done")),
+            Event(1, new AgentText("m1", "The report is in `report.md`.")), Event(1, Ask("q1")));
+        var other = await _system.NewSessionAsync("Sort the invoices", user);
+        await other.BeginTurnAsync();
+        await other.SendAsync(Event(1, new TurnEnded(TurnEnd.Failed, "API Error")));
+
+        var page = await OpenAsync(user, phone: phone, colors: colors);
+        await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
+        await PictureAsync("list");
+        await Expect(page.GetByLabel("Task")).ToBeVisibleAsync(new() { Visible = !phone });
+
+        await page.GetByText("Compare the common ways").First.ClickAsync();
+        await Expect(page.Locator(".askcard")).ToBeVisibleAsync();
+        await Expect(page.Locator(".side")).ToBeVisibleAsync(new() { Visible = !phone });
+        await PictureAsync("session");
+
+        await page.GoBackAsync();
+        await page.GetByText("New session").First.ClickAsync();
+        await Expect(page.GetByLabel("Task")).ToBeVisibleAsync();
+        await PictureAsync("new");
+        if (phone)
+            await page.GetByLabel("All sessions").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
+
+        await page.GotoAsync($"{_system.Address}/nothing/here");
+        await Expect(page.GetByText("There is nothing here")).ToBeVisibleAsync();
+        await PictureAsync("nothing");
+
+        async Task PictureAsync(string name)
+        {
+            Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight"), name);
+            await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-{name}-{(phone ? "phone" : "desktop")}-{colors}") });
+        }
+    }
+}
+
+/// <summary>What the cluster reports.</summary>
+public sealed class ClusterNoteTests(Complete fixture) : IClassFixture<Complete>
+{
+    private readonly Installation _system = fixture.System;
+
+    [Fact]
+    public async Task No_room_and_a_lost_machine_are_explained()
+    {
+        var browsers = await Shared.Browsers;
+        _system.Cluster.IsFull = true;
+        var waiting = await _system.NewSessionAsync("text");
+        var page = await browsers.OpenAsync($"{_system.Address}/s/{waiting.Id}", waiting.User);
+        await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Can't start");
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("No machine has room for this session");
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("It asks for 1 GB memory and 0.25 CPUs");
+        _system.Cluster.IsFull = false;
+
+        foreach (var (outOfMemory, title) in new[] { (false, "Interrupted"), (true, "Interrupted: out of memory") })
+        {
+            var session = await _system.NewSessionAsync("count 1000 50");
+            await _system.UntilWrittenAsync(session, "0 1 ");
+            _system.Cluster.Crash(session.Id, outOfMemory);
+            page = await browsers.OpenAsync($"{_system.Address}/s/{session.Id}", session.User);
+            await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync(title);
+            await page.GetByText("Continue", new() { Exact = true }).ClickAsync();
+            await Expect(page.Locator(".me").Last).ToContainTextAsync("Continue.");
+        }
+    }
+}

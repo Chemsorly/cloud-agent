@@ -1,13 +1,14 @@
 @inject AppVersion Version
+@inject NavigationManager Navigation
 @implements IDisposable
 
 @if (Version.IsOutdated)
 {
-    <p role="status">There is a new version. <button onclick="location.reload()">Reload</button></p>
+    <p class="update" role="status">There is a new version. <button class="link" @onclick="() => Navigation.Refresh(forceReload: true)">Reload</button></p>
 }
 <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="page">
-        <RouteView RouteData="page" />
+        <RouteView RouteData="page" DefaultLayout="typeof(MainLayout)" />
     </Found>
 </Router>
 

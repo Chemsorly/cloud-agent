@@ -1,0 +1,26 @@
+@implements IDisposable
+
+<AgentMark Agent="@Of.Agent" />
+<i class="dot @Of.Light()"></i>
+<span role="status">@(IsLost ? "No connection. Trying again…" : Of.State())</span>
+@if (!IsLost)
+{
+    <span class="num">@Of.Detail(DateTimeOffset.UtcNow)</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public required SessionInfo Of { get; set; }
+    [Parameter] public bool IsLost { get; set; }
+
+    private readonly PeriodicTimer _clock = new(TimeSpan.FromSeconds(1));
+
+    protected override void OnInitialized() => _ = TickAsync();
+
+    private async Task TickAsync()
+    {
+        while (await _clock.WaitForNextTickAsync())
+            StateHasChanged();
+    }
+
+    public void Dispose() => _clock.Dispose();
+}

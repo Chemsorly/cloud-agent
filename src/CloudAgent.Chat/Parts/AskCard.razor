@@ -1,0 +1,115 @@
+@if (Of.State != AskingState.Open)
+{
+    <div class="asked">
+        <Icon Name="question" />
+        <div>
+            <p class="muted">@Of.Text</p>
+            <p><b>@(Of.State == AskingState.Answered ? "Your answer:" : "Not answered")</b> @Answered()</p>
+        </div>
+    </div>
+}
+else
+{
+    <form class="askcard" @onsubmit="SendAsync" aria-label="Question of the agent">
+        <h3>@Of.Text</h3>
+        @foreach (var field in Of.Fields)
+        {
+            <fieldset @key="field.Id">
+                @if (Of.Fields.Count > 1 || (field.Title.Length > 0 && field.Title != Of.Text))
+                {
+                    <legend>@field.Title</legend>
+                }
+                @if (field.Description is not null)
+                {
+                    <p class="muted">@field.Description</p>
+                }
+                @foreach (var choice in field.Choices)
+                {
+                    <label class="opt" @key="choice.Value">
+                        <input type="@(field.Multiple ? "checkbox" : "radio")" name="@($"{Of.Id} {field.Id}")"
+                               checked="@Picked(field).Contains(choice.Value)" @onchange="e => Pick(field, choice.Value, e.Value is not false)" />
+                        <span>@choice.Label</span>
+                        @if (choice.Description is not null)
+                        {
+                            <small>@choice.Description</small>
+                        }
+                    </label>
+                }
+                @if (field.FreeText || field.Choices.Count == 0)
+                {
+                    <input class="field" aria-label="@($"Own answer: {field.Title}")" value="@_texts.GetValueOrDefault(field.Id)"
+                           placeholder="@(field.Choices.Count > 0 ? "Or write your own answer" : "Your answer")"
+                           @oninput="e => Write(field, (string?)e.Value)" />
+                }
+            </fieldset>
+        }
+        <div class="acts">
+            <button class="btn primary" disabled="@(_isSending || !IsComplete)">Send answer</button>
+            <button type="button" class="btn" disabled="@_isSending" @onclick="() => AnswerAsync(new Answer(Of.Id))">Don't answer</button>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired] public required Asking Of { get; set; }
+    [Parameter] public EventCallback<Answer> OnAnswer { get; set; }
+
+    private readonly Dictionary<string, HashSet<string>> _picked = [];
+    private readonly Dictionary<string, string?> _texts = [];
+    private bool _isSending;
+
+    private bool IsComplete => Of.Fields.All(f => Picked(f).Count > 0 || !string.IsNullOrWhiteSpace(_texts.GetValueOrDefault(f.Id)));
+
+    private HashSet<string> Picked(AskingField field)
+    {
+        if (!_picked.TryGetValue(field.Id, out var picked))
+            _picked[field.Id] = picked = [];
+        return picked;
+    }
+
+    private void Pick(AskingField field, string value, bool on)
+    {
+        var picked = Picked(field);
+        if (!field.Multiple)
+        {
+            picked.Clear();
+            _texts.Remove(field.Id);
+        }
+        if (on)
+            picked.Add(value);
+        else
+            picked.Remove(value);
+    }
+
+    private void Write(AskingField field, string? text)
+    {
+        _texts[field.Id] = text;
+        // An own answer is instead of a choice, unless several are allowed.
+        if (!field.Multiple && !string.IsNullOrWhiteSpace(text))
+            Picked(field).Clear();
+    }
+
+    private Task SendAsync() => IsComplete
+        ? AnswerAsync(new Answer(Of.Id, [.. Of.Fields.Select(f => new FieldAnswer(f.Id, [.. Picked(f)], _texts.GetValueOrDefault(f.Id)?.Trim()))]))
+        : Task.CompletedTask;
+
+    private async Task AnswerAsync(Answer answer)
+    {
+        _isSending = true;
+        try
+        {
+            await OnAnswer.InvokeAsync(answer);
+        }
+        finally
+        {
+            _isSending = false;
+        }
+    }
+
+    private string Answered() => string.Join("; ", (Of.Answers ?? []).Select(a =>
+    {
+        var choices = Of.Fields.FirstOrDefault(f => f.Id == a.FieldId)?.Choices ?? [];
+        return string.Join(", ", a.Values.Select(v => choices.FirstOrDefault(c => c.Value == v)?.Label ?? v)
+            .Append(a.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+    }));
+}

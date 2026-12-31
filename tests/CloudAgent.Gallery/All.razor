@@ -1,9 +1,43 @@
 @page "/"
 
+<section class="sample">
+    <h2>Every end of a turn</h2>
+    <div class="col">
+        @foreach (var end in Samples.Ends)
+        {
+            <TurnEndNote Of="end"><Actions><button class="btn primary">Continue</button><button class="btn">Something else</button></Actions></TurnEndNote>
+        }
+        <Note Kind="warn" Title="No machine has room for this session" Text="Your message is safe and runs as soon as there is room."><Actions><button class="btn">Change memory</button></Actions></Note>
+        <Note Icon="file" Title="A note without trouble" Text="With an icon of its own." />
+    </div>
+</section>
+@foreach (var (name, asking) in Samples.Askings)
+{
+    <section class="sample"><h2>Question: @name</h2><div class="col"><AskCard Of="asking" /></div></section>
+}
+<section class="sample">
+    <h2>Where somebody stopped reading</h2>
+    <ChatView Log="Samples.All[^1].Log" New="@(new NewSince(19, DateTimeOffset.Parse("2026-12-30T20:41:00Z")))" />
+</section>
+<section class="sample">
+    <h2>A prompt that waits, and the input</h2>
+    <div class="col">
+        <PromptText Of="@(new Prompt(Guid.Empty, "Please add electricity costs too.", [new AttachedFile(Guid.Empty, "bill.pdf", "application/pdf", 1)]))" IsWaiting="true">
+            <div class="foot"><span>Waits until this turn ends</span><button class="link">Withdraw</button></div>
+        </PromptText>
+        <Composer Placeholder="Message Claude" />
+        <Composer @bind-Text="_text" OnStop="() => { }" />
+        <Composer Text="Describe the task" SendLabel="Start" />
+    </div>
+</section>
 @foreach (var (name, log) in Samples.All)
 {
     <section class="sample" data-sample="@name">
         <h2>@name</h2>
         <ChatView Log="log" />
     </section>
+}
+
+@code {
+    private string? _text = "A longer text\nwith several lines\nthat makes the field grow, also when one of the lines is so long that it has to break somewhere in the middle of the sentence.";
 }
