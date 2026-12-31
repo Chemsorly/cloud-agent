@@ -5,13 +5,12 @@ public sealed record ControllerReport(IReadOnlyList<SeenSession> Sessions);
 
 /// <param name="HasDrive">The volume exists.</param>
 /// <param name="Address">Where the API reaches the runner, when the pod is ready.</param>
-/// <param name="Architecture">Of the node the pod runs on. The first one is kept for good.</param>
 /// <param name="Outdated">The pod runs another image than a new one would.</param>
 /// <param name="Problem">Set when the pod can't start.</param>
 /// <param name="Detail">What Kubernetes says about the problem.</param>
 /// <param name="OutOfMemoryAt">When Kubernetes last ended the container for using too much memory.</param>
 public sealed record SeenSession(
-    Guid SessionId, PodState Pod, bool HasDrive, string? Address = null, string? Architecture = null, bool? Outdated = null,
+    Guid SessionId, PodState Pod, bool HasDrive, string? Address = null, bool? Outdated = null,
     PodProblem? Problem = null, string? Detail = null, DateTimeOffset? OutOfMemoryAt = null);
 
 public enum PodState { Unknown, None, Starting, Ready, CantStart, Stopping }

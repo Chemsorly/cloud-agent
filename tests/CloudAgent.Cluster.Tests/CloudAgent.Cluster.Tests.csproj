@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.K3s" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../charts/cloud-agent/**" LinkBase="chart" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="postgres.yaml;values.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

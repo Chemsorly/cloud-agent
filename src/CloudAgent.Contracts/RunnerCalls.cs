@@ -2,7 +2,8 @@ namespace CloudAgent.Contracts;
 
 /// <summary>First call of the runner. A new <paramref name="StartId"/> tells the API that a turn still open was interrupted.</summary>
 /// <param name="StartId">Made up by the runner whenever it starts.</param>
-public sealed record RunnerStart(Guid StartId, string Version);
+/// <param name="Architecture">Of the node, as Kubernetes names it. The first one is kept for good.</param>
+public sealed record RunnerStart(Guid StartId, string Version, string? Architecture = null);
 
 /// <param name="Agent">For example <c>claude</c>.</param>
 /// <param name="LastTurn">The runner numbers its turns from here on. 0 for a new session.</param>

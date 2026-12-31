@@ -30,5 +30,6 @@ app.UseMiddleware<AccessCheck>();
 app.MapBrowser();
 app.MapRunner();
 app.MapController();
+app.MapHealth();
 app.MapWebApp();
 app.Run();

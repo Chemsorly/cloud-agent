@@ -34,7 +34,7 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
             var pod = _pods.GetValueOrDefault(id);
             var state = pod is null ? PodState.None : await pod.StateAsync();
             sessions.Add(new ClusterSession(
-                new SeenSession(id, state, _drives.ContainsKey(id), pod?.Address, "amd64", pod is null ? null : HasNewImage,
+                new SeenSession(id, state, _drives.ContainsKey(id), pod?.Address, pod is null ? null : HasNewImage,
                     state == PodState.CantStart ? PodProblem.NoRoom : null, null, pod?.OutOfMemoryAt), pod?.Machine));
         }
         return sessions;

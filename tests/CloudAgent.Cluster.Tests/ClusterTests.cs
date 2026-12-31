@@ -1,0 +1,108 @@
+namespace CloudAgent.Cluster.Tests;
+
+public sealed class SleepTests
+{
+    [Fact]
+    public async Task A_session_starts_sleeps_and_wakes_up_with_its_files()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model");
+        Assert.Equal("small low", await cluster.TextAfterAsync(session, turns: 1));
+        await cluster.InSessionAsync(session, "echo kept > /drive/workspace/note");
+
+        await cluster.SqlAsync($"update sessions set last_activity = now() - interval '2 hours' where id = '{session}'");
+        await cluster.UntilAsync("asleep", async () => !await cluster.ExistsAsync("pod", $"session-{session}"));
+        Assert.True(await cluster.ExistsAsync("pvc", $"session-{session}"));
+
+        await cluster.PromptAsync(session, "model");
+        await cluster.TextAfterAsync(session, turns: 2);
+        Assert.Equal("kept", await cluster.InSessionAsync(session, "cat /drive/workspace/note"));
+    }
+}
+
+public sealed class RightsTests
+{
+    [Fact]
+    public async Task An_agent_reaches_the_internet_and_nothing_of_the_cluster_but_our_api()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(session, turns: 1);
+        var database = (await cluster.KubectlAsync("get", "pod", "-l", "app=postgres", "-o", "jsonpath={.items[0].status.podIP}")).Trim();
+
+        async Task<string> TryAsync(string host, int port) => await cluster.InSessionAsync(session,
+            $"timeout 4 bash -c '</dev/tcp/{host}/{port}' 2>/dev/null && echo open || echo closed");
+
+        // The rules take a moment to apply to a new pod.
+        await cluster.UntilAsync("the database is closed", async () => await TryAsync(database, 5432) == "closed");
+        var results = await Task.WhenAll(TryAsync("postgres", 5432), TryAsync("kubernetes", 443), TryAsync("cloud-agent", 80),
+            TryAsync("cloud-agent-internal", 8081), TryAsync("github.com", 443));
+        Assert.Equal(["closed", "closed", "closed", "open", "open"], results);
+        Assert.Contains("No such file", await cluster.InSessionAsync(session, "ls /var/run/secrets/kubernetes.io"));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Sudo_works_only_with_the_option(bool root)
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model", root);
+        await cluster.TextAfterAsync(session, turns: 1);
+
+        Assert.Equal("1000", await cluster.InSessionAsync(session, "id -u"));
+        var result = await cluster.InSessionAsync(session, "sudo -n id -u");
+        if (root)
+        {
+            Assert.Equal("0", result);
+            // Root in there is somebody without rights on the node.
+            Assert.DoesNotMatch(@"^\s*0\s+0\s", await cluster.InSessionAsync(session, "cat /proc/self/uid_map"));
+        }
+        else
+            Assert.Contains("no new privileges", result);
+    }
+}
+
+public sealed class TroubleTests
+{
+    [Fact]
+    public async Task The_second_controller_takes_over_and_running_sessions_dont_notice()
+    {
+        var cluster = await Cluster.Shared;
+        var working = await cluster.NewSessionAsync("count 500 80");
+        await cluster.UntilAsync("working", async () => await cluster.SqlAsync($"select open_turn from sessions where id = '{working}'") == "1");
+
+        async Task<string> ActiveAsync() =>
+            await cluster.KubectlAsync("get", "lease", "cloud-agent-controller", "-o", "jsonpath={.spec.holderIdentity}");
+        var active = await ActiveAsync();
+        await cluster.KubectlAsync("delete", "pod", active[..active.LastIndexOf('-')], "--grace-period=0", "--force");
+
+        var session = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(session, turns: 1);
+        Assert.NotEqual(active, await ActiveAsync());
+        Assert.Equal(string.Concat(Enumerable.Range(0, 500).Select(i => $"{i} ")).Trim(), await cluster.TextAfterAsync(working, turns: 1));
+    }
+
+    [Fact]
+    public async Task Too_much_memory_is_said_in_the_chat_and_the_session_goes_on()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("count 2000 50");
+        await cluster.UntilAsync("working", async () => await cluster.SqlAsync($"select open_turn from sessions where id = '{session}'") == "1");
+        await cluster.InSessionAsync(session, "tail -c 700M /dev/zero | tail -c 699M | wc -c");
+
+        await cluster.UntilAsync("the reason is known", async () => await cluster.SqlAsync(
+            $"select data->>'reason' from events where session = '{session}' and type = 'turn.ended' order by seq desc limit 1") == "outOfMemory");
+        await cluster.PromptAsync(session, "model");
+        await cluster.UntilAsync("the next turn", async () => (await cluster.SqlAsync(
+            $"select string_agg(data->>'text', '') from events where session = '{session}' and turn = 2 and type = 'text'")) == "small low");
+    }
+
+    [Fact]
+    public async Task An_agent_without_an_image_is_said_clearly()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model", agent: "unknown");
+        await cluster.UntilAsync("the problem is known", async () => (await cluster.SqlAsync(
+            $"select pod_state || pod_detail from sessions where id = '{session}'")).StartsWith("CantStartThere is no image"));
+        Assert.False(await cluster.ExistsAsync("pvc", $"session-{session}"));
+    }
+}
