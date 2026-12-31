@@ -12,4 +12,7 @@
     <ProjectReference Include="../../src/CloudAgent.Acp/CloudAgent.Acp.csproj" />
     <ProjectReference Include="../CloudAgent.FakeAgent/CloudAgent.FakeAgent.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="../acp-messages/**/*.jsonl" LinkBase="acp-messages" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
