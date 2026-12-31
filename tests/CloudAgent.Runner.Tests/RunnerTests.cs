@@ -1,0 +1,236 @@
+using CloudAgent.Contracts;
+using static CloudAgent.Runner.Tests.RunnerProcess;
+
+namespace CloudAgent.Runner.Tests;
+
+// Several classes, because classes run at the same time.
+
+public sealed class TurnTests
+{
+    [Fact]
+    public async Task A_prompt_becomes_a_turn()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var prompt = runner.Prompt("tool");
+
+        var log = await runner.TurnsAsync(1);
+
+        Assert.Equal(prompt, log.OfType<TurnStarted>().Single().Prompt);
+        Assert.Equal([ToolState.Running, ToolState.Done], log.OfType<ToolCall>().Select(t => t.State));
+        Assert.Equal(new TurnEnded(TurnEnd.Done), log[^1]);
+        Assert.Equal(["small", "big"], log.OfType<Account>().Last().Models!.Select(m => m.Id));
+        Assert.Contains("bypassPermissions", File.ReadAllText(Path.Combine(runner.Drive, "home/.claude/settings.json")));
+    }
+
+    [Fact]
+    public async Task Prompts_run_one_after_the_other()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("count 5 50");
+        runner.Prompt("tool");
+        runner.Prompt("text");
+
+        var log = await runner.TurnsAsync(3);
+
+        Assert.Equal(["started", "ended", "started", "ended", "started", "ended"],
+            log.Select(e => e is TurnStarted ? "started" : e is TurnEnded ? "ended" : null).OfType<string>());
+        Assert.Equal(string.Concat(Enumerable.Range(0, 5).Concat(Enumerable.Range(0, 200)).Select(i => $"{i} ")), Text(log));
+    }
+
+    [Fact]
+    public async Task Work_after_the_end_of_a_turn_arrives()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("late");
+
+        var log = await runner.UntilAsync(r => r.Log.OfType<AgentText>().Any());
+        Assert.Equal("one more thing", Text(log));
+    }
+}
+
+public sealed class AnswerTests
+{
+    [Fact]
+    public async Task A_question_waits_for_its_answer()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("question");
+        await runner.UntilAsync(r => r.Log.OfType<Question>().Any());
+        var question = runner.Log.OfType<Question>().Single();
+        Assert.Equal(("Which one?", AskingState.Open), (question.Text, question.State));
+
+        runner.Put(new InboxItem(0, InboxKind.Answer, Answer: new Answer(question.Id, [new FieldAnswer("choice", ["green"])])));
+
+        Assert.Contains("""{"action":"accept","content":{"choice":"green"}}""", Text(await runner.TurnsAsync(1)));
+    }
+
+    [Fact]
+    public async Task A_permission_request_can_be_answered_too()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("permission");
+        await runner.UntilAsync(r => r.Log.OfType<Permission>().Any());
+
+        runner.Put(new InboxItem(0, InboxKind.Answer,
+            Answer: new Answer(runner.Log.OfType<Permission>().Single().Id, [new FieldAnswer("option", ["yes"])])));
+
+        Assert.Contains("\"optionId\":\"yes\"", Text(await runner.TurnsAsync(1)));
+    }
+
+    [Fact]
+    public async Task The_model_is_set_before_the_next_prompt()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Model = new ModelChoice("big"));
+        runner.Prompt("model");
+        await runner.TurnsAsync(1);
+        runner.Put(new InboxItem(0, InboxKind.Model, Model: new ModelChoice("small", "high")));
+        await Task.Delay(200);
+        runner.Prompt("model");
+
+        var log = await runner.TurnsAsync(2);
+        Assert.Equal(["big low", "small high"], log.OfType<AgentText>().Select(t => t.Text));
+        Assert.Contains(new SessionChanged(Model: "small"), log);
+    }
+}
+
+public sealed class EndOfTurnTests
+{
+    [Fact]
+    public async Task Stop_ends_a_turn_but_not_the_next_one()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("slow");
+        await runner.UntilAsync(r => r.Draft.OfType<AgentText>().Any());
+        runner.Put(new InboxItem(0, InboxKind.Stop, Turn: 1));
+        Assert.Equal(TurnEnd.Cancelled, (await runner.TurnsAsync(1)).OfType<TurnEnded>().Single().Reason);
+
+        runner.Prompt("count 10 50");
+        await runner.UntilAsync(r => r.Log.OfType<TurnStarted>().Count() == 2);
+        runner.Put(new InboxItem(0, InboxKind.Stop, Turn: 1));
+        Assert.Equal(TurnEnd.Done, (await runner.TurnsAsync(2)).OfType<TurnEnded>().Last().Reason);
+    }
+
+    [Theory, InlineData("crash", TurnEnd.Failed), InlineData("login", TurnEnd.LoginExpired), InlineData("limit", TurnEnd.LimitReached)]
+    public async Task A_failed_turn_says_why_and_the_next_one_works(string what, TurnEnd reason)
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt(what);
+        runner.Prompt("tool");
+
+        var ends = (await runner.TurnsAsync(2)).OfType<TurnEnded>().ToList();
+        Assert.Equal([reason, TurnEnd.Done], ends.Select(e => e.Reason));
+        Assert.NotNull(ends[0].Detail);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_prompt_never_reaches_the_agent()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Withdrawn.Add(r.Prompt("text").Id));
+        await runner.UntilAsync(r => r.Log.OfType<TurnStarted>().Any());
+        runner.Prompt("tool");
+
+        Assert.Equal("", Text(await runner.TurnsAsync(1)));
+    }
+}
+
+public sealed class StubbornAgentTests
+{
+    [Fact]
+    public async Task An_agent_that_does_not_stop_is_started_again()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("stubborn");
+        await runner.UntilAsync(r => r.Log.OfType<ToolCall>().Any());
+        runner.Put(new InboxItem(0, InboxKind.Stop, Turn: 1));
+
+        var log = await runner.TurnsAsync(1);
+        Assert.Equal(ToolState.Cancelled, log.OfType<ToolCall>().Last().State);
+        Assert.Equal(TurnEnd.Cancelled, log.OfType<TurnEnded>().Single().Reason);
+
+        runner.Prompt("tool");
+        Assert.Equal(TurnEnd.Done, (await runner.TurnsAsync(2)).OfType<TurnEnded>().Last().Reason);
+    }
+}
+
+public sealed class LostConnectionTests
+{
+    [Fact]
+    public async Task Nothing_is_lost_or_doubled_while_the_api_is_away()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("count 60 50");
+        await runner.UntilAsync(r => r.Draft.OfType<AgentText>().Any());
+
+        runner.LoseAnswers(3);
+        await Task.Delay(500);
+        runner.Away = true;
+        await Task.Delay(4000);
+        runner.Away = false;
+
+        var log = await runner.TurnsAsync(1);
+        Assert.Equal(string.Concat(Enumerable.Range(0, 60).Select(i => $"{i} ")), Text(log));
+        Assert.Single(log.OfType<TurnStarted>());
+        Assert.Single(log.OfType<TurnEnded>());
+    }
+
+    [Fact]
+    public async Task A_new_runner_goes_on_with_the_session_and_drops_the_repeated_history()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("tool");
+        await runner.TurnsAsync(1);
+        await runner.KillAsync();
+
+        runner.StartProcess();
+        runner.Prompt("count 3 1");
+        var log = await runner.TurnsAsync(2);
+
+        Assert.Equal(2, runner.Starts.Distinct().Count());
+        Assert.Equal("0 1 2 ", Text(log));
+    }
+
+    [Fact]
+    public async Task On_shutdown_the_open_turn_is_closed_and_sent()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("count 1000 20");
+        await runner.UntilAsync(r => r.Draft.OfType<AgentText>().Any());
+
+        Assert.Equal(0, await runner.EndAsync());
+
+        Assert.StartsWith("0 1 2", Text(runner.Log));
+        Assert.Equal(new TurnEnded(TurnEnd.Interrupted), runner.Log[^1]);
+    }
+}
+
+public sealed class AccessTests
+{
+    [Fact]
+    public async Task The_key_is_out_of_reach_for_the_agent()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("spy");
+        runner.Prompt("secret");
+
+        var spied = Text(await runner.TurnsAsync(1)).Split('\n');
+        Assert.Contains("SESSION_ID", spied);
+        Assert.DoesNotContain("RUNNER_KEY", spied);
+        Assert.Contains("environ: closed", spied);
+        Assert.Contains("mem: closed", spied);
+
+        // The agent has its own token, but the chat doesn't show it. Neither does the record of its messages.
+        Assert.EndsWith("[hidden]", Text(await runner.TurnsAsync(2)));
+        await runner.EndAsync();
+        Assert.DoesNotContain(RunnerProcess.AgentToken, File.ReadAllText(Path.Combine(runner.Drive, ".cloud-agent/acp.jsonl")));
+    }
+
+    [Fact]
+    public async Task Only_the_api_may_call_the_runner()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        await runner.UntilAsync(r => r.LookAsync().Result == 204);
+
+        using var stranger = new HttpClient();
+        Assert.Equal(401, (int)(await stranger.PostAsync($"{runner.Address}{Routes.Look}", null)).StatusCode);
+    }
+}

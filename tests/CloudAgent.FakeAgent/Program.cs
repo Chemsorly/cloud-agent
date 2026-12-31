@@ -10,6 +10,8 @@ var writeLock = new Lock();
 var answers = new ConcurrentDictionary<int, TaskCompletionSource<JsonNode>>();
 var cancelled = new ConcurrentDictionary<string, TaskCompletionSource>();
 var nextId = 0;
+var model = "small";
+var effort = "low";
 var version = args.Contains("--v2") ? 2 : 1;
 
 Console.Error.WriteLine("fake agent started");
@@ -55,7 +57,7 @@ async Task HandleAsync(JsonNode message)
                 """);
             break;
         case "session/new":
-            Reply(message, """{"sessionId":"s1"}""");
+            Reply(message, $$"""{"sessionId":"s1","configOptions":{{Options()}}}""");
             break;
         case "session/load":
             if ((string)p["sessionId"]! != "s1")
@@ -65,10 +67,14 @@ async Task HandleAsync(JsonNode message)
             }
             Update("""{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"earlier question"}}""");
             Update("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"earlier answer"}}""");
-            Reply(message, "{}");
+            Reply(message, $$"""{"configOptions":{{Options()}}}""");
             break;
         case "session/set_config_option":
-            Reply(message, $$"""{"configOptions":[{"id":"{{(string)p["configId"]!}}","currentValue":"{{(string)p["value"]!}}"}]}""");
+            if ((string)p["configId"]! == "model")
+                model = (string)p["value"]!;
+            else
+                effort = (string)p["value"]!;
+            Reply(message, $$"""{"configOptions":{{Options()}}}""");
             break;
         case "session/cancel":
             cancelled.GetOrAdd((string)p["sessionId"]!, _ => new()).TrySetResult();
@@ -126,6 +132,36 @@ async Task PromptAsync(JsonNode message, string what)
             cancelled.TryRemove("s1", out _);
             stop = "cancelled";
             break;
+        case "count":
+            // Slow enough to do something else in the meantime: "count 20 100" is 20 words, one every 100 ms.
+            var numbers = ((string)message["params"]!["prompt"]![0]!["text"]!).Split(' ');
+            for (var i = 0; i < int.Parse(numbers[1]); i++)
+            {
+                Update($$$"""{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"{{{i}}} "}}""");
+                await Task.Delay(int.Parse(numbers[2]));
+            }
+            break;
+        case "stubborn":
+            Update("""{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Never ends","kind":"execute","status":"pending"}""");
+            await Task.Delay(Timeout.Infinite);
+            break;
+        case "late":
+            Reply(message, """{"stopReason":"end_turn"}""");
+            await Task.Delay(100);
+            Say("one more thing");
+            return;
+        case "model":
+            Say($"{model} {effort}");
+            break;
+        case "secret":
+            Say(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") ?? "nothing");
+            break;
+        case "spy":
+            Say(string.Join('\n', Spy()));
+            break;
+        case "limit":
+            Fail(message, -32603, "Internal error: You have hit your limit");
+            return;
         case "login":
             Fail(message, -32000, "Authentication required");
             return;
@@ -135,6 +171,32 @@ async Task PromptAsync(JsonNode message, string what)
     }
     Reply(message, $$"""{"stopReason":"{{stop}}"}""");
 }
+
+// Everything a program of the same user could try to get at the key of the program that started it.
+static IEnumerable<string> Spy()
+{
+    yield return string.Join('\n', Environment.GetEnvironmentVariables().Keys.Cast<string>().Order());
+    var parent = File.ReadAllText("/proc/self/stat").Split(' ')[3];
+    foreach (var file in new[] { "environ", "mem", "maps" })
+    {
+        string result;
+        try
+        {
+            using var stream = File.OpenRead($"/proc/{parent}/{file}");
+            result = $"open {stream.ReadByte()}";
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            result = "closed";
+        }
+        yield return $"{file}: {result}";
+    }
+}
+
+string Options() => $$"""
+    [{"id":"model","category":"model","currentValue":"{{model}}","options":[{"value":"small","name":"Small"},{"value":"big","name":"Big"}]},
+     {"id":"effort","category":"thought_level","currentValue":"{{effort}}","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]
+    """;
 
 void Say(string text) =>
     Update(new JsonObject
