@@ -1,0 +1,46 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "ignorePaths": ["**/node_modules/**"],
+  "customManagers": [
+    {
+      "description": "Agents: version and checksum are in one line of the Dockerfile, one line for each processor",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64}) https://github\\.com/(?<depName>[^/]+/[^/]+)/releases/download/(?<currentValue>[^/]+)/"
+      ],
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "description": "Images that the tests start",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tests/.+\\.(cs|yaml)$/"],
+      "matchStrings": ["[\" ](?<depName>postgres|rancher/k3s|alpine/helm|quay\\.io/keycloak/keycloak):(?<currentValue>[^\"\\s]+)"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Small updates are merged when all tests pass",
+      "matchManagers": ["nuget", "github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": ".NET belongs together: packages, SDK and base images. Merged by hand",
+      "matchPackageNames": ["dotnet-sdk", "mcr.microsoft.com/dotnet/**", "Microsoft.AspNetCore.**", "Microsoft.Extensions.**", "Microsoft.Bcl.**"],
+      "groupName": ".NET",
+      "automerge": false
+    },
+    {
+      "description": "An agent can change its behaviour with any version, and that needs a login to test",
+      "matchDatasources": ["github-release-attachments"],
+      "groupName": "Agent {{depName}}",
+      "automerge": false,
+      "prBodyNotes": ["**Before merging:** run the protocol test (`src/CloudAgent.AcpProbe`) by hand with the new image and a login. The tests here only use a scripted agent."]
+    }
+  ]
+}

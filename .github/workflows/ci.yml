@@ -72,7 +72,8 @@ jobs:
 
       - name: Build and fetch the browsers
         run: |
-          docker pull --quiet mcr.microsoft.com/playwright:v1.66.1-noble &
+          version=$(sed -n 's/.*"Microsoft.Playwright" Version="\([^"]*\)".*/\1/p' Directory.Packages.props)
+          docker pull --quiet "mcr.microsoft.com/playwright:v$version-noble" &
           dotnet build tests/CloudAgent.System.Tests --configuration Release --nologo
           wait
 
