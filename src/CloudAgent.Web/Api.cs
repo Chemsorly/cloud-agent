@@ -14,10 +14,37 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
     /// <summary>The API sends a sign of life every 15 seconds.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(35);
 
-    public async Task CreateAsync(NewSession session)
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> CreateAsync(NewSession session)
     {
         using var response = await SendAsync(HttpMethod.Post, Routes.Sessions, session);
+        return await ProblemAsync(response);
+    }
+
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> ChangeMachineAsync(Guid session, Machine machine)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.Machine, session), machine);
+        return await ProblemAsync(response);
+    }
+
+    public async Task ChooseModelAsync(Guid session, ModelChoice model)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.Model, session), model);
         response.EnsureSuccessStatusCode();
+    }
+
+    public async Task RenameAsync(Guid session, string name)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.Name, session), new NewName(name));
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task DeleteAsync(Guid session)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.Session, session), null);
+        if (response.StatusCode != HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
     }
 
     public async Task SendPromptAsync(Guid session, Prompt prompt)
@@ -87,6 +114,14 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
             silence.CancelAfter(Silence);
             yield return JsonSerializer.Deserialize<T>(item.Data, ContractJson.Options)!;
         }
+    }
+
+    private static async Task<string?> ProblemAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+            return await response.Content.ReadAsStringAsync();
+        response.EnsureSuccessStatusCode();
+        return null;
     }
 
     private async Task<HttpResponseMessage> SendAsync(

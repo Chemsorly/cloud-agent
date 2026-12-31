@@ -24,6 +24,7 @@
 {
     @Line(Of.End.Seq, end.Reason != TurnEnd.Done)
     <TurnEndNote Of="end" Actions="EndActions?.Invoke(end)" />
+    @After?.Invoke(Of)
 }
 
 @code {
@@ -32,6 +33,9 @@
 
     /// <summary>What can be done after a turn that went wrong. Only for the last one.</summary>
     [Parameter] public RenderFragment<TurnEnded>? EndActions { get; set; }
+
+    /// <summary>For something below a turn that is over.</summary>
+    [Parameter] public RenderFragment<ChatTurn>? After { get; set; }
 
     /// <summary>The line "New since" comes before the first thing with a higher number.</summary>
     [Parameter] public NewSince? New { get; set; }

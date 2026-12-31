@@ -10,6 +10,9 @@ public sealed class SessionListFeed(Api api, Wakeups wakeups) : Feed(wakeups)
     /// <summary>Null until the first answer.</summary>
     public IReadOnlyList<SessionInfo>? Sessions { get; private set; }
 
+    /// <summary>Agents and limits. Null until the first answer.</summary>
+    public Offer? Offer { get; private set; }
+
     protected override async Task FollowAsync(CancellationToken ct)
     {
         // Every connection begins with all sessions.
@@ -23,6 +26,7 @@ public sealed class SessionListFeed(Api api, Wakeups wakeups) : Feed(wakeups)
                 _sessions[session.Id] = session;
             foreach (var session in part.Gone ?? [])
                 _sessions.Remove(session);
+            Offer = part.Offer ?? Offer;
             Sessions = [.. _sessions.Values.OrderByDescending(s => s.LastActivity)];
             Received();
         }

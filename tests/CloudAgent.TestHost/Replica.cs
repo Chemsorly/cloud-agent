@@ -45,6 +45,8 @@ public sealed class Replica : WebApplicationFactory<Program>
         builder.UseSetting("InternalPort", $"{InternalPort}");
         builder.UseSetting("MasterKey", MasterKey);
         builder.UseSetting("ControllerKey", ControllerKey);
+        builder.UseSetting("Agents:0", "claude");
+        builder.UseSetting("Limit:Root", "true");
         builder.UseSetting("Login:Authority", "http://localhost/not-used");
         builder.UseSetting("Login:ClientSecret", "not-used");
         builder.UseSetting("Login:Group", "not-used");

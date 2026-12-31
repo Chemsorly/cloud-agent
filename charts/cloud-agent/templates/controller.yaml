@@ -31,12 +31,7 @@ spec:
             - name: ControllerKey
               valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
             - { name: Namespace, value: {{ .Release.Namespace }} }
-            - { name: Limit__CpuRequest, value: {{ .Values.sessions.limit.cpu | quote }} }
-            - { name: Limit__CpuLimit, value: {{ .Values.sessions.limit.cpu | quote }} }
-            - { name: Limit__MemoryRequestMi, value: {{ .Values.sessions.limit.memoryMi | quote }} }
-            - { name: Limit__MemoryLimitMi, value: {{ .Values.sessions.limit.memoryMi | quote }} }
-            - { name: Limit__DriveGi, value: {{ .Values.sessions.limit.driveGi | quote }} }
-            - { name: Limit__Root, value: {{ .Values.sessions.root.allowed | quote }} }
+            {{- include "cloud-agent.limit" . | nindent 12 }}
             - { name: TemporaryDiskGi, value: {{ .Values.sessions.temporaryDiskGi | quote }} }
             - { name: AccessMode, value: {{ .Values.sessions.drive.accessMode }} }
             {{- with .Values.sessions.drive.storageClass }}
@@ -74,7 +69,7 @@ metadata:
   labels: {{- include "cloud-agent.labels" $controller | nindent 4 }}
 rules:
   - { apiGroups: [""], resources: [pods], verbs: [list, create, delete] }
-  - { apiGroups: [""], resources: [persistentvolumeclaims], verbs: [list, get, create, delete] }
+  - { apiGroups: [""], resources: [persistentvolumeclaims], verbs: [list, get, create, patch, delete] }
   - { apiGroups: [""], resources: [secrets], verbs: [create] }
   - { apiGroups: [""], resources: [events], verbs: [list] }
   - { apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, create, update] }

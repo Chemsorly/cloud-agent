@@ -9,9 +9,14 @@ namespace CloudAgent.Api;
 /// </summary>
 internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys keys, ApiSettings settings, RunnerCaller runners)
 {
+    /// <summary>Longer than it takes one Controller to follow another.</summary>
+    private static readonly TimeSpan DeletionPause = TimeSpan.FromSeconds(30);
+
     public async Task<ControllerPlan> CompareAsync(ControllerReport report, CancellationToken ct)
     {
         await LetIdleSessionsSleepAsync(report, ct);
+        await RestartAsync(ct);
+        await ForgetAsync(report, ct);
 
         // Without a lock first: most of the time nothing has changed.
         var seen = report.Sessions.ToDictionary(s => s.SessionId);
@@ -23,7 +28,7 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         }
 
         return new ControllerPlan([.. (await ReadAsync(ct)).Select(s => new WantedSession(
-            s.Id, s.Awake ? WantedState.Awake : WantedState.Asleep, s.Agent, s.Machine, s.Awake ? keys.For(s.Id) : null))]);
+            s.Id, s.State, s.Agent, s.Machine, s.State == WantedState.Awake ? keys.For(s.Id) : null))]);
     }
 
     /// <summary>
@@ -47,10 +52,34 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
             """, [outdated, settings.IdleTime, settings.IdleTimeOutdated], ct);
     }
 
+    /// <summary>The turn that was running with the old machine is over.</summary>
+    private async Task RestartAsync(CancellationToken ct)
+    {
+        await using var connection = await database.OpenConnectionAsync(ct);
+        await connection.ExecuteAsync(
+            """
+            with restarted as (
+                update sessions set restart = 'Now', runner_start = null where restart = 'AfterTurn' and open_turn is null returning id)
+            select pg_notify('session', id::text) from restarted
+            """, [], ct);
+    }
+
+    /// <summary>
+    /// The last step of a deletion. Not at once: another Controller that is just being replaced may have started a pod that isn't
+    /// in this report yet.
+    /// </summary>
+    private async Task ForgetAsync(ControllerReport report, CancellationToken ct)
+    {
+        await using var connection = await database.OpenConnectionAsync(ct);
+        await connection.ExecuteAsync(
+            "delete from sessions where deleted_at < now() - $1::interval and not id = any($2)",
+            [DeletionPause, report.Sessions.Select(s => s.SessionId).ToArray()], ct);
+    }
+
     private static bool IsNews(Known known, SeenSession now) =>
         known.PodState != now.Pod || known.Url != UrlOf(now) || known.Problem != now.Problem?.ToString() || known.Detail != now.Detail
         || (now.OutOfMemoryAt is not null && !IsSame(now.OutOfMemoryAt, known.MemoryOutAt))
-        || (known.HasRunner && now.Pod == PodState.None);
+        || ((known.HasRunner || known.IsRestarting) && now.Pod == PodState.None);
 
     private async Task StoreAsync(SeenSession now, CancellationToken ct)
     {
@@ -68,6 +97,7 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         {
             await session.InterruptAsync(ct);
             session.RunnerStart = null;
+            session.Restart = null;
         }
 
         session.PodState = now.Pod;
@@ -86,14 +116,20 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         await using var connection = await database.OpenConnectionAsync(ct);
         return await connection.QueryAsync(
             """
-            select id, agent, machine, awake, runner_start, runner_url, pod_state, pod_problem, pod_detail, memory_out_at
+            select id, agent, machine, awake, restart, deleted_at, runner_start, runner_url, pod_state, pod_problem, pod_detail, memory_out_at
             from sessions
             """, [], row => new Known(
-                row.Get<Guid>("id"), row.Get<string>("agent")!, row.Json<Machine>("machine"), row.Get<bool>("awake"),
-                row.Get<Guid?>("runner_start") is not null, row.Get<string>("runner_url"),
+                row.Get<Guid>("id"), row.Get<string>("agent")!, row.Json<Machine>("machine"), StateOf(row),
+                row.Get<Guid?>("runner_start") is not null, row.Get<string>("restart") is not null, row.Get<string>("runner_url"),
                 Enum.Parse<PodState>(row.Get<string>("pod_state")!), row.Get<string>("pod_problem"), row.Get<string>("pod_detail"),
                 row.Get<DateTimeOffset?>("memory_out_at")), ct);
     }
+
+    /// <summary>For a restart the pod only has to go. When it is gone, the session wants to be awake again.</summary>
+    private static WantedState StateOf(NpgsqlDataReader row) =>
+        row.Get<DateTimeOffset?>("deleted_at") is not null ? WantedState.Deleted
+        : row.Get<bool>("awake") && row.Get<string>("restart") != nameof(Restart.Now) ? WantedState.Awake
+        : WantedState.Asleep;
 
     private static string? UrlOf(SeenSession session) => session.Pod == PodState.Ready ? session.Address : null;
 
@@ -101,6 +137,6 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
     private static bool IsSame(DateTimeOffset? a, DateTimeOffset? b) => a - b is { } gap && gap.Duration() < TimeSpan.FromMilliseconds(1);
 
     private sealed record Known(
-        Guid Id, string Agent, Machine Machine, bool Awake, bool HasRunner, string? Url, PodState PodState, string? Problem,
+        Guid Id, string Agent, Machine Machine, WantedState State, bool HasRunner, bool IsRestarting, string? Url, PodState PodState, string? Problem,
         string? Detail, DateTimeOffset? MemoryOutAt);
 }

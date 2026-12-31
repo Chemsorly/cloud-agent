@@ -12,6 +12,16 @@ window.cloudAgent = {
         sessionStorage.removeItem('signingIn');
         return true;
     },
+    showDialog(dialog) {
+        dialog.showModal();
+    },
+    save(name, text) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+        link.download = name;
+        link.click();
+        URL.revokeObjectURL(link.href);
+    },
     onAwake(listener) {
         document.addEventListener('visibilitychange', () => listener.invokeMethodAsync(document.hidden ? 'OnHidden' : 'OnAwake'));
         window.addEventListener('online', () => { if (!document.hidden) listener.invokeMethodAsync('OnAwake'); });

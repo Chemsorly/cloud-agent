@@ -231,8 +231,20 @@ public sealed class ClusterNoteTests(Complete fixture) : IClassFixture<Complete>
             _system.Cluster.Crash(session.Id, outOfMemory);
             page = await browsers.OpenAsync($"{_system.Address}/s/{session.Id}", session.User);
             await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync(title);
+            if (outOfMemory)
+            {
+                await page.GetByText("Give it more memory").ClickAsync();
+                var memory = page.GetByRole(AriaRole.Group, new() { Name = "Memory in GB" }).GetByLabel("At most");
+                await memory.FillAsync("8");
+                await memory.BlurAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+                await Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+            }
             await page.GetByText("Continue", new() { Exact = true }).ClickAsync();
             await Expect(page.Locator(".me").Last).ToContainTextAsync("Continue.");
+            await Expect(page.Locator(".me.wait")).ToHaveCountAsync(0);
+            // With more memory it was a new pod, otherwise the same one.
+            Assert.Equal(outOfMemory ? 2 : 1, _system.Cluster.Created[session.Id]);
         }
     }
 }

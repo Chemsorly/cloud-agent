@@ -30,7 +30,7 @@ public sealed class AccessTests(ApiFixture api)
         var content = JsonContent.Create(new
         {
             id = Guid.NewGuid(), agent = "claude", text = "Hello", prompt = new { id = Guid.NewGuid(), text = "Hello" },
-            askingId = "q1", model = "haiku", startId = Guid.NewGuid(), version = "1", number = 1, seq = 1,
+            askingId = "q1", model = "haiku", name = "New", cpuRequest = 1, cpuLimit = 1, memoryRequestMi = 1024, memoryLimitMi = 1024, driveGi = 10, root = false, startId = Guid.NewGuid(), version = "1", number = 1, seq = 1,
             events = Array.Empty<object>(), draft = Array.Empty<object>(), sessions = Array.Empty<object>()
         });
         return await client.SendAsync(new HttpRequestMessage(method, address)

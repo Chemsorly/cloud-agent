@@ -1,0 +1,44 @@
+@if (Models.Count > 0)
+{
+    <select class="pick" aria-label="Model" value="@(Value?.Model ?? "")" @onchange="@(e => PickAsync($"{e.Value}", Value?.Effort))">
+        @if (Value is null)
+        {
+            <option value="">Default model</option>
+        }
+        else if (Models.All(m => m.Id != Value.Model))
+        {
+            <option value="@Value.Model">@Value.Model</option>
+        }
+        @foreach (var model in Models)
+        {
+            <option value="@model.Id" title="@model.Description">@model.Name</option>
+        }
+    </select>
+    @if (Value is not null && Agent?.Account?.Efforts is { Count: > 0 } efforts)
+    {
+        <select class="pick" aria-label="Effort" value="@(Value.Effort ?? "")" @onchange="@(e => PickAsync(Value.Model, $"{e.Value}"))">
+            @if (efforts.All(o => o.Id != Value.Effort))
+            {
+                <option value="@(Value.Effort ?? "")">@(Value.Effort ?? "Default effort")</option>
+            }
+            @foreach (var effort in efforts)
+            {
+                <option value="@effort.Id" title="@effort.Description">@effort.Name</option>
+            }
+        </select>
+    }
+}
+
+@code {
+    [Parameter] public AgentInfo? Agent { get; set; }
+
+    /// <summary>Null for the agent's own default.</summary>
+    [Parameter] public ModelChoice? Value { get; set; }
+    [Parameter] public EventCallback<ModelChoice?> ValueChanged { get; set; }
+
+    /// <summary>Known since the first session of this login.</summary>
+    private IReadOnlyList<AgentOption> Models => Agent?.Account?.Models ?? [];
+
+    private Task PickAsync(string model, string? effort) =>
+        ValueChanged.InvokeAsync(model.Length == 0 ? null : new ModelChoice(model, string.IsNullOrEmpty(effort) ? null : effort));
+}

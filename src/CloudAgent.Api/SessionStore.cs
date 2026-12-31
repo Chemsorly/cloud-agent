@@ -11,8 +11,12 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
     public async Task<IReadOnlyList<SessionInfo>> ListAsync(Owner owner, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
-        return await ReadAsync(connection, "owner = $1 order by last_activity desc", [owner.Id], ct);
+        return await ReadAsync(connection, "owner = $1 and deleted_at is null order by last_activity desc", [owner.Id], ct);
     }
+
+    /// <returns>A text when this installation can't do it.</returns>
+    public string? ProblemWith(NewSession wanted) =>
+        settings.Agents.Contains(wanted.Agent) ? wanted.Machine?.ProblemWithin(settings.Limit) : "This agent is not available.";
 
     /// <returns>Null when the id is taken by somebody else.</returns>
     public async Task<SessionInfo?> CreateAsync(Owner owner, NewSession wanted, CancellationToken ct)
@@ -112,9 +116,70 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             with change as (
                 update sessions set seen_seq = least($3, last_seq), seen_at = now() where id = $1 and owner = $2 and seen_seq < least($3, last_seq)
                 returning id)
-            select (select pg_notify('session', id::text) from change)::text, id from sessions where id = $1 and owner = $2
+            select (select pg_notify('session', id::text) from change)::text, id from sessions where id = $1 and owner = $2 and deleted_at is null
             """, [id, owner.Id, seq], r => r.Get<Guid>("id"), ct);
         return known is [] ? Outcome.NotFound : Outcome.Done;
+    }
+
+    /// <summary>Null, or empty: the agent may choose again.</summary>
+    public async Task<Outcome> RenameAsync(Owner owner, Guid id, string? name, CancellationToken ct)
+    {
+        await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
+        if (session is null)
+            return Outcome.NotFound;
+        session.IsNameChosen = OneLine.Of(name ?? "") is not null;
+        session.Name = OneLine.Of(name ?? "") ?? session.Name;
+        await session.SaveAsync(ct);
+        return Outcome.Done;
+    }
+
+    /// <summary>A pod that runs is replaced, but never in the middle of a turn.</summary>
+    /// <returns>With a text when it isn't possible.</returns>
+    public async Task<(Outcome, string? Problem)> ChangeMachineAsync(Owner owner, Guid id, Machine machine, CancellationToken ct)
+    {
+        await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
+        if (session is null)
+            return (Outcome.NotFound, null);
+        if ((machine.ProblemWithin(settings.Limit) ?? machine.ProblemAfter(session.Machine, session.HasStarted)) is { } problem)
+            return (Outcome.Conflict, problem);
+        if (session.Machine == machine)
+            return (Outcome.Done, null);
+
+        session.Machine = machine;
+        if (session is { Awake: true, PodState: PodState.Starting or PodState.Ready })
+        {
+            session.Restart = session.OpenTurn is null ? Restart.Now : Restart.AfterTurn;
+            if (session.Restart == Restart.Now)
+                session.RunnerStart = null;
+        }
+        await session.SaveAsync(ct);
+        return (Outcome.Done, null);
+    }
+
+    /// <summary>
+    /// It is gone for people at once. The Controller removes pod and drive, and after that <see cref="ControllerStore"/> the rest.
+    /// </summary>
+    public async Task<Outcome> DeleteAsync(Owner owner, Guid id, CancellationToken ct)
+    {
+        await using var connection = await database.OpenConnectionAsync(ct);
+        var deleted = await connection.QueryAsync(
+            """
+            with change as (
+                update sessions set deleted_at = now(), awake = false, runner_start = null
+                where id = $1 and owner = $2 and deleted_at is null returning id)
+            select id, pg_notify('session', id::text)::text from change
+            """, [id, owner.Id], r => r.Get<Guid>("id"), ct);
+        return deleted is [] ? Outcome.NotFound : Outcome.Done;
+    }
+
+    public async Task<Offer> OfferAsync(Owner owner, CancellationToken ct)
+    {
+        await using var connection = await database.OpenConnectionAsync(ct);
+        var known = (await connection.QueryAsync("select agent, account, updated_at from logins where owner = $1", [owner.Id],
+            r => new AgentInfo(r.Get<string>("agent")!, r.Json<Account>("account"), r.Get<DateTimeOffset>("updated_at")), ct))
+            .ToDictionary(a => a.Id);
+        return new Offer([.. settings.Agents.Select(a => known.GetValueOrDefault(a) ?? new AgentInfo(a))],
+            settings.DefaultMachine, settings.Limit);
     }
 
     public async Task<Outcome> StopAsync(Owner owner, Guid id, CancellationToken ct)
@@ -164,7 +229,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
             row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
             row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
-            row.Get<DateTimeOffset?>("seen_at")), ct);
+            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

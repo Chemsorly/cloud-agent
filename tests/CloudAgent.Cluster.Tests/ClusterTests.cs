@@ -106,3 +106,37 @@ public sealed class TroubleTests
         Assert.False(await cluster.ExistsAsync("pvc", $"session-{session}"));
     }
 }
+
+public sealed class MachineTests
+{
+    [Fact]
+    public async Task A_running_session_gets_another_machine_and_is_deleted_without_remains()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(session, turns: 1);
+        await cluster.InSessionAsync(session, "echo kept > /drive/workspace/note");
+
+        // More than this storage can grow. The session has to go on all the same.
+        await cluster.SqlAsync($$"""
+            update sessions set runner_start = null, restart = 'Now',
+                machine = (machine::jsonb || '{"memoryLimitMi":768,"driveGi":2}')::json where id = '{{session}}'
+            """);
+        await cluster.PromptAsync(session, "model");
+        await cluster.TextAfterAsync(session, turns: 2);
+        Assert.Equal($"{768 * 1024 * 1024}", await cluster.InSessionAsync(session, "cat /sys/fs/cgroup/memory.max"));
+        Assert.Equal("kept", await cluster.InSessionAsync(session, "cat /drive/workspace/note"));
+
+        // While the pod is running, and in the middle of a turn.
+        await cluster.PromptAsync(session, "count 1000 100");
+        await cluster.UntilAsync("working", async () => await cluster.SqlAsync($"select open_turn from sessions where id = '{session}'") == "3");
+        await cluster.SqlAsync($"update sessions set deleted_at = now(), awake = false, runner_start = null where id = '{session}'");
+        foreach (var kind in new[] { "pod", "pvc", "secret" })
+            await cluster.UntilAsync($"no {kind}", async () => !await cluster.ExistsAsync(kind, $"session-{session}"));
+        await cluster.UntilAsync("no row", async () => await cluster.SqlAsync($"select count(*) from sessions where id = '{session}'") == "0");
+        Assert.Equal("0 0 0", await cluster.SqlAsync($"""
+            select (select count(*) from events where session = '{session}') || ' ' || (select count(*) from inbox where session = '{session}')
+                || ' ' || (select count(*) from drafts where session = '{session}')
+            """));
+    }
+}

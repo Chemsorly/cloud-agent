@@ -1,0 +1,40 @@
+@inject IJSRuntime Js
+
+<dialog @ref="_dialog" @onclose="OnClose" aria-label="@Title">
+    <form method="dialog" @onsubmit="OnSave">
+        <h2>@Title</h2>
+        @ChildContent
+        <div class="acts">
+            <button class="btn @(IsDanger ? "danger" : "primary")" disabled="@(!CanSave)">@SaveLabel</button>
+            <button type="button" class="btn" @onclick="OnClose">Cancel</button>
+        </div>
+    </form>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public required string Title { get; set; }
+    [Parameter] public string SaveLabel { get; set; } = "Save";
+    [Parameter] public bool CanSave { get; set; } = true;
+    [Parameter] public bool IsDanger { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+
+    /// <summary>Has to take the dialog away.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private ElementReference _dialog;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            await Js.InvokeVoidAsync("cloudAgent.showDialog", _dialog);
+        }
+        catch (JSException)
+        {
+            // It is part of the page, only not on top of it.
+        }
+    }
+}

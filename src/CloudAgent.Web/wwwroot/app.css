@@ -69,3 +69,49 @@ a.btn.primary { color: var(--on-fill); }
 /* a page without a session */
 .alone { min-height: 100dvh; display: grid; place-content: center; justify-items: start; gap: 14px; padding: 24px; }
 .alone h1 { font-size: 23px; letter-spacing: -.02em; }
+
+.lab { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; min-width: 0; margin: 0; padding: 0; border: 0; align-content: start; }
+.lab legend { padding: 0 0 5px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pair > * { min-width: 0; }
+.pair span { font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 9px; grid-column: 1 / -1; font-size: 13.5px; font-weight: 600; }
+.check input { accent-color: var(--fill); width: 16px; height: 16px; margin: 3px 0 0; }
+.check small { grid-column: 2; font-weight: 400; color: var(--muted); font-size: 13.5px; }
+.problem { color: var(--bad); font-size: 14px; font-weight: 600; }
+.mach { min-width: 0; }
+.mach summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+.mach summary b { color: var(--text); font-weight: 600; }
+.mach .grid { padding-top: 16px; }
+.mach .problem { margin-top: 12px; }
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--alt); width: max-content; max-width: 100%; margin-bottom: -8px; }
+.seg label { display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 7px; font-weight: 600; font-size: 14px; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; }
+.seg label:has(:checked) { background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.seg label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.pick { border: 0; background: none; font-size: 13.5px; font-weight: 600; color: var(--muted); padding: 6px 4px; border-radius: 6px; max-width: 170px; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
+.pick option { background: var(--surface); color: var(--text); }
+
+.menu { position: relative; }
+.menu .icon path { stroke-width: 3; }
+.behind { position: fixed; inset: 0; z-index: 4; }
+.pop { position: absolute; right: 0; top: 42px; z-index: 5; width: 270px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / .22); display: grid; }
+.pop button { text-align: left; padding: 8px 10px; border-radius: 7px; }
+.pop button:hover { background: var(--alt); }
+.pop b { display: block; font-weight: 600; font-size: 14px; }
+.pop small { color: var(--muted); font-size: 12.5px; display: block; line-height: 1.4; }
+.pop hr { border: 0; border-top: 1px solid var(--border); margin: 5px 4px; width: auto; }
+.pop .del b { color: var(--bad); }
+.btn.danger { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog form { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+dialog h2 { font-size: 17px; }
+dialog p { font-size: 14px; }
+
+@media (max-width: 760px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .pick { max-width: 118px; font-size: 14px; }
+}

@@ -51,6 +51,27 @@ public static class Words
         };
     }
 
+    /// <summary>The answer of a question that is closed.</summary>
+    public static string Of(Asking asking) => asking.State == AskingState.Answered
+        ? string.Join("; ", (asking.Answers ?? []).Select(a =>
+        {
+            var choices = asking.Fields.FirstOrDefault(f => f.Id == a.FieldId)?.Choices ?? [];
+            return string.Join(", ", a.Values.Select(v => choices.FirstOrDefault(c => c.Value == v)?.Label ?? v)
+                .Append(a.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+        }))
+        : "Not answered";
+
+    /// <summary>For everything but a normal end.</summary>
+    public static (string? Kind, string Title, string? Text) Of(TurnEnded end) => end.Reason switch
+    {
+        TurnEnd.Cancelled => (null, "Stopped", null),
+        TurnEnd.Interrupted => ("warn", "Interrupted", "The machine of this session went away in the middle of the work. Its files are still there."),
+        TurnEnd.OutOfMemory => ("bad", "Interrupted: out of memory", "A program needed more memory than this session has. Its files are still there."),
+        TurnEnd.LimitReached => ("warn", "The limit of this subscription is used up", end.Detail),
+        TurnEnd.LoginExpired => ("bad", "The agent is not logged in any more", end.Detail ?? "Its login has to be renewed. The session goes on after that."),
+        _ => ("bad", "The agent reported an error", end.Detail)
+    };
+
     public static string? Of(ToolState state) => state switch
     {
         ToolState.Failed => "Failed",

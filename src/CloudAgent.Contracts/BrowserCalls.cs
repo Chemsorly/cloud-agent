@@ -17,17 +17,31 @@ public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 /// <param name="LastEnd">How the last turn ended. Null while one is running.</param>
 /// <param name="WorkingSince">When the running turn began.</param>
 /// <param name="SeenAt">When <paramref name="SeenSeq"/> was last moved.</param>
+/// <param name="HasStarted">True when a pod has run before, so the processor is fixed.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
     PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
-    DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null);
+    DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null);
 
 /// <param name="Seq">Everything up to this entry was on a screen.</param>
 public sealed record Seen(long Seq);
 
+public sealed record NewName(string Name);
+
 /// <summary>What a browser gets from <see cref="Routes.SessionsStream"/>: first all sessions, then what has changed.</summary>
-public sealed record SessionListPart(IReadOnlyList<SessionInfo> Changed, IReadOnlyList<Guid>? Gone = null);
+/// <param name="Offer">Null when nothing changed.</param>
+public sealed record SessionListPart(
+    IReadOnlyList<SessionInfo> Changed, IReadOnlyList<Guid>? Gone = null, Offer? Offer = null);
+
+/// <summary>What a new session can choose from.</summary>
+/// <param name="Limit">The most a session may get.</param>
+public sealed record Offer(IReadOnlyList<AgentInfo> Agents, Machine Default, Machine Limit);
+
+/// <param name="Id">For example <c>claude</c>.</param>
+/// <param name="Account">What the agent last said about its login. Null before the first session.</param>
+/// <param name="Updated">How old that is.</param>
+public sealed record AgentInfo(string Id, Account? Account = null, DateTimeOffset? Updated = null);
 
 public enum SessionState
 {

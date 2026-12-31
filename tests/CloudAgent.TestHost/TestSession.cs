@@ -84,8 +84,11 @@ public sealed class TestSession
         return (await Browser.SendAsync(request)).StatusCode;
     }
 
-    public async Task<SessionInfo> InfoAsync() =>
-        (await Browser.GetFromJsonAsync<SessionList>(Routes.Sessions, ContractJson.Options))!.Sessions.Single(s => s.Id == Id);
+    /// <summary>All of this user.</summary>
+    public async Task<IReadOnlyList<SessionInfo>> SessionsAsync() =>
+        (await Browser.GetFromJsonAsync<SessionList>(Routes.Sessions, ContractJson.Options))!.Sessions;
+
+    public async Task<SessionInfo> InfoAsync() => (await SessionsAsync()).Single(s => s.Id == Id);
 
     public async Task<IReadOnlyList<InboxItem>> InboxAsync() =>
         (await Runner.GetFromJsonAsync<Inbox>(Routes.For(Routes.RunnerInbox, Id), ContractJson.Options))!.Items;
@@ -107,6 +110,16 @@ public sealed class TestSession
         if (!log.Select(e => e.Seq).SequenceEqual(Enumerable.Range(1, log.Count).Select(i => (long)i)))
             throw new InvalidOperationException("The log has a gap.");
         return log;
+    }
+
+    /// <param name="sql">With $1 for this session.</param>
+    public async Task SqlAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(_postgres);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = Id });
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>What is in progress, as it is in the database.</summary>
