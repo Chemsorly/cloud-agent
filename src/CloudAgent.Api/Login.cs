@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using CloudAgent.Contracts;
 using Microsoft.AspNetCore.Authentication;
@@ -24,12 +25,20 @@ internal sealed class LoginSettings
 
     /// <summary>Counts from the last use.</summary>
     public TimeSpan Lifetime { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Counts from signing in, however often it is used. Only then the login server is asked again, and with it the group.
+    /// </summary>
+    public TimeSpan MaxLifetime { get; init; } = TimeSpan.FromDays(30);
 }
 
 /// <summary>Signing in with OpenID Connect. After that only our own cookie counts; no token of the login server is kept.</summary>
 internal static class Login
 {
     private const string Again = "again";
+
+    /// <summary>In the cookie: when somebody signed in. It stays the same when the cookie is renewed.</summary>
+    private const string Began = "began";
 
     public static void AddLogin(this IServiceCollection services, LoginSettings settings)
     {
@@ -49,6 +58,13 @@ internal static class Login
                 cookie.Cookie.SameSite = SameSiteMode.Strict;
                 cookie.ExpireTimeSpan = settings.Lifetime;
                 cookie.SlidingExpiration = true;
+                cookie.Events.OnValidatePrincipal = context =>
+                {
+                    // Also one from before this was in the cookie.
+                    if (!(BeganAt(context.Properties) + settings.MaxLifetime > DateTimeOffset.UtcNow))
+                        context.RejectPrincipal();
+                    return Task.CompletedTask;
+                };
             })
             .AddOpenIdConnect(oidc =>
             {
@@ -84,6 +100,7 @@ internal static class Login
                             context.HandleResponse();
                             return Task.CompletedTask;
                         }
+                        context.Properties!.Items[Began] = $"{DateTimeOffset.UtcNow:O}";
                         // The cookie travels with every request, so it has only what is needed.
                         context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
                             [new Claim("iss", user.FindFirstValue("iss")!), new Claim("sub", user.FindFirstValue("sub")!)],
@@ -142,14 +159,26 @@ internal static class Login
         }).WithMetadata(new CallerMetadata(Caller.Anyone));
     }
 
-    /// <summary>When the login of this request ends, if nobody uses it any more.</summary>
+    /// <summary>When the login of this request ends, if nobody uses it any more. Null when it isn't known.</summary>
+    public static DateTimeOffset? LoginEnd(this HttpContext context)
+    {
+        var login = context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties;
+        var latest = BeganAt(login) + context.RequestServices.GetRequiredService<ApiSettings>().Login.MaxLifetime;
+        return login?.ExpiresUtc is { } expires && !(latest < expires) ? expires : latest;
+    }
+
     public static CancellationTokenSource EndsWithLogin(this HttpContext context, CancellationToken ct)
     {
         var end = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties?.ExpiresUtc is { } expires)
-            end.CancelAfter(expires > DateTimeOffset.UtcNow ? expires - DateTimeOffset.UtcNow : TimeSpan.Zero);
+        if (context.LoginEnd() is { } time)
+            end.CancelAfter(time > DateTimeOffset.UtcNow ? time - DateTimeOffset.UtcNow : TimeSpan.Zero);
         return end;
     }
+
+    private static DateTimeOffset? BeganAt(AuthenticationProperties? login) =>
+        login?.Items.TryGetValue(Began, out var text) == true && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, out var time)
+            ? time
+            : null;
 
     private static void Fail(HttpContext context, Exception? reason)
     {

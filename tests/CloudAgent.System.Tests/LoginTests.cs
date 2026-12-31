@@ -76,6 +76,21 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     }
 
     [Fact]
+    public async Task A_login_ends_after_some_time_also_when_it_is_used()
+    {
+        await using var system = await Shared.InstallAsync(withRunners: false, new Dictionary<string, string>(server.Settings)
+        {
+            ["Login:Lifetime"] = "01:00:00", ["Login:MaxLifetime"] = "00:00:15"
+        });
+        var page = await (await Shared.Browsers).OpenAsync($"{system.Address}{Routes.Login}", null);
+        await SignInAsync(page, "alice");
+        await Expect(page.GetByText("No sessions yet")).ToBeVisibleAsync();
+        // The open list ends too, not only the next call.
+        await Expect(page.GetByText("Your login has ended")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        Assert.Equal(401, (await page.APIRequest.GetAsync($"{system.Address}{Routes.Sessions}")).Status);
+    }
+
+    [Fact]
     public async Task Signing_in_in_another_tab_is_enough()
     {
         var first = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null);
