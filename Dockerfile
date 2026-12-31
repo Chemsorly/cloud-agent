@@ -26,8 +26,8 @@ WORKDIR /app
 COPY --from=build /out/Controller/ ./
 # Sessions run the image that was built together with this one, so runner and API always match.
 ARG COMMIT=local
-ARG REGISTRY=docker.io/chemsorly
-ENV DOTNET_EnableDiagnostics=0 Agents__claude__Image=$REGISTRY/cloud-agent-session-claude:$COMMIT
+ARG REPOSITORY=docker.io/chemsorly/cloud-agent
+ENV DOTNET_EnableDiagnostics=0 Agents__claude__Image=$REPOSITORY:cloud-agent-session-claude-$COMMIT
 ENTRYPOINT ["dotnet", "CloudAgent.Controller.dll"]
 
 # The agent, with the checksum its project publishes. Only the one for the processor of the image is loaded.

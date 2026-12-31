@@ -114,13 +114,13 @@ jobs:
 
       - name: Build the images
         env:
-          NAME: cloud-agent.local/cloud-agent
+          NAME: cloud-agent.local/cloud-agent:cloud-agent
         run: |
           for target in api controller session session-claude; do
-            docker build --quiet --target $target --tag $NAME-$target:test .
+            docker build --quiet --target $target --tag $NAME-$target-test .
           done
-          docker build --quiet --file tests/CloudAgent.FakeAgent/Dockerfile --tag $NAME-session-fake:test \
-            --build-arg BASE=$NAME-session:test --build-arg SESSION=$NAME-session-claude:test .
+          docker build --quiet --file tests/CloudAgent.FakeAgent/Dockerfile --tag $NAME-session-fake-test \
+            --build-arg BASE=$NAME-session-test --build-arg SESSION=$NAME-session-claude-test .
           # The machine has little space, and the cluster needs some of it.
           docker builder prune --all --force | tail -1
           df -h /
