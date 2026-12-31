@@ -27,7 +27,7 @@ public sealed class PromiseTests(Complete fixture) : IClassFixture<Complete>
 
         var morning = await browsers.OpenAsync(_system.Address, user, "webkit", phone: true);
         await morning.GetByRole(AriaRole.Listitem).GetByRole(AriaRole.Link).ClickAsync();
-        await Expect(morning.GetByRole(AriaRole.Status)).ToHaveTextAsync("Ready");
+        await Expect(morning.GetByRole(AriaRole.Status)).ToHaveTextAsync("Awake");
         await Expect(morning.Locator(".me")).ToHaveTextAsync(["count 50 100"]);
         await Expect(morning.Locator(".say")).ToHaveTextAsync([Steps.Numbers(50).Trim()]);
 

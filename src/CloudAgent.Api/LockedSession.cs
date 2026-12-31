@@ -28,6 +28,9 @@ internal sealed class LockedSession : IAsyncDisposable
         LastSeq = row.Get<long>("last_seq");
         LastTurn = row.Get<int>("last_turn");
         OpenTurn = row.Get<int?>("open_turn");
+        TurnSince = row.Get<DateTimeOffset?>("turn_since");
+        LastEnd = row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null;
+        LastLine = row.Get<string>("last_line");
         OpenAskings = [.. row.Get<string[]>("open_askings")!];
         RunnerStart = row.Get<Guid?>("runner_start");
         RunnerBatch = row.Get<long>("runner_batch");
@@ -50,6 +53,9 @@ internal sealed class LockedSession : IAsyncDisposable
     public long LastSeq { get; private set; }
     public int LastTurn { get; set; }
     public int? OpenTurn { get; set; }
+    public DateTimeOffset? TurnSince { get; private set; }
+    public TurnEnd? LastEnd { get; private set; }
+    public string? LastLine { get; set; }
     public List<string> OpenAskings { get; }
     public Guid? RunnerStart { get; set; }
     public long RunnerBatch { get; set; }
@@ -86,10 +92,18 @@ internal sealed class LockedSession : IAsyncDisposable
         return null;
     }
 
-    public void Append(DateTimeOffset time, int? turn, string type, JsonElement data) =>
-        _events.Add(new SessionEvent(++LastSeq, time, turn, type, data));
+    public void Append(Entry entry, DateTimeOffset time)
+    {
+        _events.Add(new SessionEvent(++LastSeq, time, entry.Turn, entry.Type, entry.Data));
+        var data = entry.Read();
+        LastLine = OneLine.Of(data) ?? LastLine;
+        if (data is TurnStarted)
+            (TurnSince, LastEnd) = (time, null);
+        else if (data is TurnEnded ended)
+            (TurnSince, LastEnd) = (null, ended.Reason);
+    }
 
-    public void Append(int? turn, EventData data) => Append(DateTimeOffset.UtcNow, turn, data.Type, data.ToJson());
+    public void Append(int? turn, EventData data) => Append(new Entry(turn, data.Type, data.ToJson()), DateTimeOffset.UtcNow);
 
     public async Task SaveAsync(CancellationToken ct)
     {
@@ -111,12 +125,14 @@ internal sealed class LockedSession : IAsyncDisposable
             update sessions set name = $2, model = $3, effort = $4, awake = $5, last_seq = $6, last_turn = $7, open_turn = $8,
                 open_askings = $9, runner_start = $10, runner_batch = $11,
                 last_activity = case when $12 then now() else last_activity end, machine = $13::json, runner_url = $14,
-                pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18
+                pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18,
+                turn_since = $19, last_end = $20, last_line = $21
             where id = $1
             """,
             [
                 Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
-                Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt
+                Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt,
+                TurnSince?.ToUniversalTime(), LastEnd?.ToString(), LastLine
             ], ct);
 
         // Only says "look". Postgres sends it when the change is visible to others.

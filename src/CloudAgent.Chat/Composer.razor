@@ -1,0 +1,55 @@
+<form class="box" @onsubmit="SendAsync">
+    @* The grid cell is as high as the copy of the text, and the field fills it. *@
+    <div class="grow" data-text="@Text">
+        <textarea rows="1" aria-label="@Label" placeholder="@Placeholder" value="@Text" data-send
+                  @oninput="e => TextChanged.InvokeAsync((string?)e.Value)"></textarea>
+    </div>
+    <div class="tools">
+        @ChildContent
+        <span class="gap"></span>
+        @if (OnStop.HasDelegate)
+        {
+            <button type="button" class="btn" @onclick="OnStop"><Icon Name="stop" />Stop</button>
+        }
+        <button class="btn primary" aria-label="@SendLabel" disabled="@(_isSending || !CanSend)"><Icon Name="up" />@(SendLabel == "Send" ? null : SendLabel)</button>
+    </div>
+</form>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Message";
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string SendLabel { get; set; } = "Send";
+
+    /// <summary>There is something to send besides the text.</summary>
+    [Parameter] public bool HasMore { get; set; }
+
+    /// <summary>The text stays when this fails.</summary>
+    [Parameter] public EventCallback OnSend { get; set; }
+
+    /// <summary>Only set while there is something to stop.</summary>
+    [Parameter] public EventCallback OnStop { get; set; }
+
+    /// <summary>More controls beside the button.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool _isSending;
+
+    private bool CanSend => HasMore || !string.IsNullOrWhiteSpace(Text);
+
+    private async Task SendAsync()
+    {
+        if (_isSending || !CanSend)
+            return;
+        _isSending = true;
+        try
+        {
+            await OnSend.InvokeAsync();
+        }
+        finally
+        {
+            _isSending = false;
+        }
+    }
+}

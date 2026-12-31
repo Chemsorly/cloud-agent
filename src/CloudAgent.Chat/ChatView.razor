@@ -7,9 +7,11 @@
         {
             <button type="button" class="link older" @onclick="LoadOlderAsync">Earlier messages</button>
         }
-        @foreach (var turn in _turns)
+        @for (var i = 0; i < _turns.Count; i++)
         {
-            <Turn @key="turn.Key" Of="turn" />
+            var turn = _turns[i];
+            <Turn @key="turn.Key" Of="turn" OnAnswer="OnAnswer" New="New" Before="@(i == 0 ? 0 : _turns[i - 1].LastSeq)"
+                  EndActions="@(i == _turns.Count - 1 ? EndActions : null)" />
         }
         @ChildContent
     </div>
@@ -34,6 +36,14 @@
 
     /// <summary>Loads what comes before the oldest entry into the log. Called when somebody scrolls there.</summary>
     [Parameter] public EventCallback OnOlder { get; set; }
+
+    [Parameter] public EventCallback<Answer> OnAnswer { get; set; }
+
+    /// <summary>What can be done when the last turn went wrong.</summary>
+    [Parameter] public RenderFragment<TurnEnded>? EndActions { get; set; }
+
+    /// <summary>Shows a line where somebody stopped reading, and opens the chat there.</summary>
+    [Parameter] public NewSince? New { get; set; }
 
     /// <summary>Shown after the conversation.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }

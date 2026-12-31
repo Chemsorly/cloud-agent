@@ -1,48 +1,202 @@
 @page "/s/{Id:guid}"
 @inject Api Api
 @inject Wakeups Wakeups
+@inject UnsentTexts Unsent
 @implements IDisposable
 
-<a href="">All sessions</a>
 @if (_feed is { IsGone: true })
 {
-    <p>There is no such session.</p>
+    <PageTitle>Nothing here</PageTitle>
+    <Header Title="There is no such session" />
 }
-else if (_feed is not null)
+else if (_feed.Session is not { } session)
 {
-    <p role="status">@(_feed.IsConnected ? _feed.Session?.State : "Connecting…")</p>
-    <ChatView Log="_feed.Log" OnOlder="_feed.LoadOlderAsync" />
-    @foreach (var prompt in _feed.Session?.Waiting ?? [])
-    {
-        <p @key="prompt.Id" class="waiting">@prompt.Text</p>
-    }
-    <form @onsubmit="SendAsync">
-        <input aria-label="Message" @bind="_text" />
-        <button>Send</button>
-    </form>
+    <Header Title="">
+        <Below><span role="status">@(_feed.IsLost ? "No connection. Trying again…" : "Loading…")</span></Below>
+    </Header>
+}
+else
+{
+    <PageTitle>@(session.Name ?? "New session")</PageTitle>
+    <Header Title="@(session.Name ?? "New session")">
+        <Below><SessionStatus Of="session" IsLost="_feed.IsLost" /></Below>
+    </Header>
+    <div class="scroll">
+        <ChatView @key="Id" Log="_feed.Log" OnOlder="_feed.LoadOlderAsync" OnAnswer="AnswerAsync" New="_new"
+                  EndActions="CanContinue(session) ? Continue : null">
+            @foreach (var prompt in session.Waiting ?? [])
+            {
+                <PromptText @key="prompt.Id" Of="prompt" IsWaiting="true">
+                    <div class="foot">
+                        <span>@WaitsFor(session)</span>
+                        <button type="button" class="link" @onclick="() => TryAsync(() => Api.WithdrawAsync(Id, prompt.Id))">Withdraw</button>
+                    </div>
+                </PromptText>
+            }
+            @if (session.State == SessionState.CantStart)
+            {
+                <Note Kind="warn" Title="@session.ProblemTitle()" Text="@session.ProblemText()" />
+            }
+        </ChatView>
+    </div>
+    <div class="write">
+        @if (_problem is not null)
+        {
+            <Note Kind="bad" Title="@_problem" />
+        }
+        <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default"
+                  Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")" />
+    </div>
 }
 
 @code {
+    /// <summary>A look at another tab is no reason for a line in the chat.</summary>
+    private static readonly TimeSpan ShortlyAway = TimeSpan.FromMinutes(1);
+
     [Parameter] public Guid Id { get; set; }
 
-    private SessionFeed? _feed;
-    private string _text = "";
+    private SessionFeed _feed = null!;
+    private EventCallback _stop;
+    private string? _text;
+    private string? _problem;
+    private (string? Text, Guid Id) _prompt;
 
-    protected override void OnParametersSet()
+    private bool _isOpen;
+    private bool _isMarking;
+    private NewSince? _new;
+    private NewSince? _left;
+
+    private bool IsBusy => _feed.Session?.State is SessionState.Working or SessionState.WaitingForYou;
+
+    protected override void OnInitialized()
     {
-        _feed?.Dispose();
-        _feed = new SessionFeed(Api, Wakeups, Id);
-        _feed.Changed += StateHasChanged;
-        _ = _feed.RunAsync();
+        _stop = EventCallback.Factory.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
+        Wakeups.Hidden += OnHidden;
     }
 
-    public void Dispose() => _feed?.Dispose();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_feed?.Id == Id)
+            return;
+        _feed?.Dispose();
+        (_isOpen, _new, _left, _problem, _text) = (false, null, null, null, null);
+        var feed = _feed = new SessionFeed(Api, Wakeups, Id);
+        feed.Changed += () => OnNews(feed);
+        _ = feed.RunAsync();
+        _text = await Unsent.ReadAsync(Id);
+    }
+
+    private void OnNews(SessionFeed feed)
+    {
+        if (feed != _feed)
+            return;
+        if (feed is { IsConnected: true, Session: { } session })
+        {
+            var last = feed.Log.LastSeq;
+            if (!_isOpen && session.SeenSeq > 0 && session.SeenSeq < last)
+                _new = new NewSince(session.SeenSeq, session.SeenAt ?? session.LastActivity);
+            else if (Wakeups.IsVisible && _left is { } left)
+                (_new, _left) = (last > left.Seq && DateTimeOffset.UtcNow - left.Time > ShortlyAway ? left : _new, null);
+            _isOpen = true;
+            _ = MarkSeenAsync(feed);
+        }
+        StateHasChanged();
+    }
+
+    private void OnHidden() => _left = new NewSince(_feed.Log.LastSeq, DateTimeOffset.UtcNow);
+
+    /// <summary>Only what is on a screen somebody can see. Not for every single entry.</summary>
+    private async Task MarkSeenAsync(SessionFeed feed)
+    {
+        if (_isMarking)
+            return;
+        _isMarking = true;
+        try
+        {
+            var seen = feed.Session!.SeenSeq;
+            while (feed == _feed && Wakeups.IsVisible && feed.Log.LastSeq > seen)
+            {
+                seen = feed.Log.LastSeq;
+                await Api.MarkSeenAsync(Id, seen);
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // The next entry tries again.
+        }
+        finally
+        {
+            _isMarking = false;
+        }
+    }
+
+    private Task KeepAsync(string? text)
+    {
+        _text = text;
+        return Unsent.KeepAsync(Id, text);
+    }
 
     private async Task SendAsync()
     {
-        if (string.IsNullOrWhiteSpace(_text))
+        // The same id for every try, so a message whose answer got lost isn't sent twice.
+        if (_prompt.Text != _text)
+            _prompt = (_text, Guid.NewGuid());
+        if (!await TryAsync(() => Api.SendPromptAsync(Id, new Prompt(_prompt.Id, _text!)), "Not sent. Your text is still here, try again."))
             return;
-        await Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), _text));
-        _text = "";
+        _prompt = default;
+        _new = null;
+        await KeepAsync(null);
+    }
+
+    private RenderFragment<TurnEnded> Continue => end =>
+        @<button type="button" class="btn primary" @onclick="ContinueAsync">@(end.Reason is TurnEnd.Interrupted or TurnEnd.OutOfMemory ? "Continue" : "Try again")</button>;
+
+    /// <summary>Not while something waits: that is what happens next.</summary>
+    private static bool CanContinue(SessionInfo session) =>
+        session.State is SessionState.Ready or SessionState.Asleep && session.Waiting is not { Count: > 0 };
+
+    private Task ContinueAsync() => TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), "Continue.")));
+
+    private async Task AnswerAsync(Answer answer)
+    {
+        try
+        {
+            if (!await Api.AnswerAsync(Id, answer))
+                _problem = "This question was already answered.";
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The answer was not sent. Try again.";
+        }
+    }
+
+    private async Task<bool> TryAsync(Func<Task> call, string problem = "That didn't work. Try again.")
+    {
+        _problem = null;
+        try
+        {
+            await call();
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            _problem = problem;
+            return false;
+        }
+    }
+
+    private static string WaitsFor(SessionInfo session) => session.State switch
+    {
+        SessionState.Working => "Waits until this turn ends",
+        SessionState.WaitingForYou => "Waits for your answer above",
+        SessionState.CantStart => "Waits for a machine",
+        _ => "Starts in a moment"
+    };
+
+    public void Dispose()
+    {
+        Wakeups.Hidden -= OnHidden;
+        _feed.Dispose();
     }
 }

@@ -1,0 +1,25 @@
+<div class="note @Kind" role="note">
+    <Icon Name="@Icon" />
+    <div>
+        <b>@Title</b>
+        @if (!string.IsNullOrWhiteSpace(Text))
+        {
+            <p>@Text</p>
+        }
+        @if (Actions is not null)
+        {
+            <div class="acts">@Actions</div>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary><c>bad</c>, <c>warn</c> or nothing.</summary>
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public string Icon { get; set; } = "alert";
+    [Parameter, EditorRequired] public required string Title { get; set; }
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>What can be done about it.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

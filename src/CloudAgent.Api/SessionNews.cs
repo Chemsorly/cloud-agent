@@ -9,10 +9,11 @@ namespace CloudAgent.Api;
 /// </summary>
 internal sealed class SessionNews(ApiSettings settings, ILogger<SessionNews> logger) : BackgroundService
 {
-    private readonly ConcurrentDictionary<Subscription, Guid> _subscriptions = new();
+    private readonly ConcurrentDictionary<Subscription, Guid?> _subscriptions = new();
 
     /// <summary>Has to be there before the first look, so no change falls in between.</summary>
-    public Subscription Subscribe(Guid session)
+    /// <param name="session">Null for all.</param>
+    public Subscription Subscribe(Guid? session)
     {
         var subscription = new Subscription(this);
         _subscriptions[subscription] = session;
@@ -49,7 +50,7 @@ internal sealed class SessionNews(ApiSettings settings, ILogger<SessionNews> log
     private void Signal(Guid? session)
     {
         foreach (var (subscription, wanted) in _subscriptions)
-            if (session is null || wanted == session)
+            if (session is null || wanted is null || wanted == session)
                 subscription.Signal();
     }
 

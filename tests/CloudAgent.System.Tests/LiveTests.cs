@@ -32,7 +32,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         {
             await Expect(page.Locator(".say")).ToHaveTextAsync("Half an answer, now whole");
             await Expect(page.Locator(".me")).ToHaveCountAsync(1);
-            await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Ready");
+            await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Awake");
         }
     }
 
@@ -62,7 +62,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
     {
         var session = await _system.NewSessionAsync();
         var page = await OpenAsync(session);
-        await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Ready");
+        await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Awake");
 
         await page.Context.SetOfflineAsync(true);
         await session.BeginTurnAsync();
@@ -81,11 +81,11 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
 
         await page.GetByLabel("Message").FillAsync("And then?");
         await page.GetByLabel("Message").PressAsync("Enter");
-        await Expect(page.Locator(".waiting")).ToHaveTextAsync("And then?");
+        await Expect(page.Locator(".me.wait .own")).ToHaveTextAsync("And then?");
 
         var prompt = (await session.InboxAsync()).Single().Prompt!;
         await session.SendAsync(Event(1, new TurnEnded(TurnEnd.Done)), Event(2, new TurnStarted(prompt)));
-        await Expect(page.Locator(".waiting")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".me.wait")).ToHaveCountAsync(0);
         await Expect(page.Locator(".me").Last).ToHaveTextAsync("And then?");
     }
 
@@ -96,9 +96,8 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         await page.GetByLabel("Task").FillAsync("Look around");
         await page.GetByRole(AriaRole.Button, new() { Name = "Start" }).ClickAsync();
 
-        await Expect(page.Locator(".waiting")).ToHaveTextAsync("Look around");
+        await Expect(page.Locator(".me.wait .own")).ToHaveTextAsync("Look around");
         await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Starting");
-        await page.GetByText("All sessions").ClickAsync();
         await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
     }
 }

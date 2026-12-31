@@ -6,13 +6,10 @@ using static Microsoft.Playwright.Assertions;
 
 namespace CloudAgent.System.Tests;
 
-/// <summary>The chat view with everything it can show. The pictures end up in the folder "screenshots", CI keeps them.</summary>
+/// <summary>The chat view with everything it can show.</summary>
 [Collection(nameof(Alone))]
 public sealed class GalleryTests : IAsyncLifetime
 {
-    private static readonly string Pictures = Directory.CreateDirectory(
-        Environment.GetEnvironmentVariable("SCREENSHOTS") ?? Path.Combine(AppContext.BaseDirectory, "screenshots")).FullName;
-
     private readonly GalleryApp _gallery = new();
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -33,9 +30,9 @@ public sealed class GalleryTests : IAsyncLifetime
                 problems.Add($"loaded {request.Url}");
         };
         page.PageError += (_, error) => problems.Add(error);
-        await Expect(page.Locator(".sample")).ToHaveCountAsync(Gallery::CloudAgent.Gallery.Samples.All.Count);
+        await Expect(page.Locator(".sample")).ToHaveCountAsync(15);
         await page.EvaluateAsync("document.fonts.ready");
-        await page.ScreenshotAsync(new() { Path = Path.Combine(Pictures, $"chat-{device}-{colors}.png"), FullPage = true });
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"chat-{device}-{colors}"), FullPage = true });
 
         // The same with everything open.
         for (var i = 0; i < 50 && await page.Locator("details:not([open])").CountAsync() > 0; i++)
@@ -43,7 +40,7 @@ public sealed class GalleryTests : IAsyncLifetime
             await page.EvaluateAsync("document.querySelectorAll('details:not([open]) > summary').forEach(s => s.click())");
             await page.WaitForTimeoutAsync(200);
         }
-        await page.ScreenshotAsync(new() { Path = Path.Combine(Pictures, $"chat-{device}-{colors}-open.png"), FullPage = true });
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"chat-{device}-{colors}-open"), FullPage = true });
 
         Assert.Empty(problems);
         Assert.Equal(0, await page.EvaluateAsync<int>("document.documentElement.scrollWidth - document.documentElement.clientWidth"));

@@ -2,12 +2,17 @@ using CloudAgent.Contracts;
 
 namespace CloudAgent.Chat;
 
+/// <summary>For the line that shows where somebody stopped reading.</summary>
+/// <param name="Seq">The last entry that was seen.</param>
+public sealed record NewSince(long Seq, DateTimeOffset Time);
+
 /// <summary>A prompt and everything the agent did about it.</summary>
 /// <param name="Work">What is folded into one line, because the turn is over and the result matters more.</param>
 /// <param name="Parts">What is shown.</param>
 /// <param name="End">Null while the turn runs, or when the end is not known yet.</param>
 public sealed record ChatTurn(
-    string Key, ChatItem? Prompt, IReadOnlyList<TurnPart> Work, IReadOnlyList<TurnPart> Parts, ChatItem? End);
+    string Key, ChatItem? Prompt, IReadOnlyList<TurnPart> Work, IReadOnlyList<TurnPart> Parts, ChatItem? End,
+    long LastSeq);
 
 /// <summary>Neighbours of the same kind. Steps in a row share one box.</summary>
 public abstract record TurnPart(string Key);
@@ -102,6 +107,7 @@ public sealed class ChatTurns
         var last = parts.FindLastIndex(p => p is StepsPart);
         var isWorth = parts.OfType<StepsPart>().Sum(p => p.Steps.Count) >= WorthFolding;
         var fold = isOver && isWorth ? last + 1 : 0;
-        return new ChatTurn(key, items.FirstOrDefault(i => i.Data is TurnStarted), parts[..fold], parts[fold..], end);
+        return new ChatTurn(key, items.FirstOrDefault(i => i.Data is TurnStarted), parts[..fold], parts[fold..], end,
+            items.Max(i => i.Seq));
     }
 }

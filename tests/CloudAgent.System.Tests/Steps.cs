@@ -52,6 +52,16 @@ internal static class Steps
         }
     }
 
+    public static async Task UntilAsync(Func<Task<bool>> condition)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!await condition())
+        {
+            Assert.True(clock.Elapsed < Timeout, "Waited in vain.");
+            await Task.Delay(30);
+        }
+    }
+
     /// <summary>Waits until the agent has written this much of an answer that isn't complete yet.</summary>
     public static async Task UntilWrittenAsync(this Installation system, TestSession session, string text)
     {

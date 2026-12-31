@@ -1,0 +1,37 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<div class="app" data-view="@(_path.Length == 0 ? "list" : "main")">
+    <aside class="side">
+        <div class="side-top"><a href="" class="name">Cloud Agent</a></div>
+        <a class="btn primary new-session" href="new"><Icon Name="plus" />New session</a>
+        <SessionListView Shown="_shown" />
+    </aside>
+    <main class="main">@Body</main>
+</div>
+
+@code {
+    private string _path = "";
+    private Guid? _shown;
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnMoved;
+        Look();
+    }
+
+    private void OnMoved(object? sender, LocationChangedEventArgs e)
+    {
+        Look();
+        StateHasChanged();
+    }
+
+    private void Look()
+    {
+        _path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        _shown = _path.StartsWith("s/") && Guid.TryParse(_path[2..], out var id) ? id : null;
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnMoved;
+}

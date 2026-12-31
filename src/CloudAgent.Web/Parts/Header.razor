@@ -1,0 +1,19 @@
+<header class="head">
+    <a class="icon back" href="" aria-label="All sessions"><Icon Name="back" /></a>
+    <div class="t">
+        <h1>@Title</h1>
+        @if (Below is not null)
+        {
+            <div class="st">@Below</div>
+        }
+    </div>
+    @ChildContent
+</header>
+
+@code {
+    [Parameter, EditorRequired] public required string Title { get; set; }
+    [Parameter] public RenderFragment? Below { get; set; }
+
+    /// <summary>Buttons at the end.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

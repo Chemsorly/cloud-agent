@@ -55,6 +55,27 @@ public static class Samples
             new TurnEnded(TurnEnd.Done)]))
     ];
 
+    public static IReadOnlyList<TurnEnded> Ends { get; } =
+    [
+        new(TurnEnd.Interrupted), new(TurnEnd.OutOfMemory), new(TurnEnd.LimitReached, "You've hit your session limit. Resets at 23:10."),
+        new(TurnEnd.LoginExpired), new(TurnEnd.Failed, "API Error: 529 Overloaded"), new(TurnEnd.Cancelled)
+    ];
+
+    private static readonly AskingField Size = new("size", "", [
+        new Choice("50", "Yes, 50 MB instead of 200 MB", "Still larger than the 32 MB limit the test is about, and four times faster."),
+        new Choice("200", "No, keep 200 MB", "The longer time limit is enough.")], Multiple: false, FreeText: true);
+
+    public static IReadOnlyList<(string Name, Asking Asking)> Askings { get; } =
+    [
+        ("One choice or an own answer", new Question("q1", "Should I make the test file smaller too?", [Size], AskingState.Open)),
+        ("Several questions", new Question("q2", "A few things before I start", [
+            new AskingField("a", "Which formats?", [new Choice("csv", "CSV"), new Choice("json", "JSON"), new Choice("xlsx", "Excel")], true, false, "Pick as many as you need."),
+            new AskingField("b", "What should the file be called?", [], false, true)], AskingState.Open)),
+        ("Permission", new Permission("p1", "Run rm -rf build?", [new AskingField("p", "", [new Choice("yes", "Allow"), new Choice("no", "Reject")], false, false)], AskingState.Open)),
+        ("Answered", new Question("q3", "Should I make the test file smaller too?", [Size], AskingState.Answered, null, [new FieldAnswer("size", ["50"], "but keep the old one")])),
+        ("Not answered", new Question("q4", "Should I make the test file smaller too?", [Size], AskingState.Dismissed))
+    ];
+
     /// <summary>Many turns with a few steps each.</summary>
     public static List<SessionEvent> Long(int count)
     {

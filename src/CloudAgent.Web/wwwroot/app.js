@@ -1,9 +1,9 @@
 // The few things only JavaScript can do.
 window.cloudAgent = {
     onAwake(listener) {
-        const tell = () => listener.invokeMethodAsync('OnAwake');
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) tell(); });
-        window.addEventListener('online', tell);
+        document.addEventListener('visibilitychange', () => listener.invokeMethodAsync(document.hidden ? 'OnHidden' : 'OnAwake'));
+        window.addEventListener('online', () => { if (!document.hidden) listener.invokeMethodAsync('OnAwake'); });
+        return !document.hidden;
     }
 };
 
