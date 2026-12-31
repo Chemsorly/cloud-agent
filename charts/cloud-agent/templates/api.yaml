@@ -50,6 +50,7 @@ spec:
             - { name: Login__Group, value: {{ required "login.group is needed" .Values.login.group | quote }} }
             - { name: Login__GroupClaim, value: {{ .Values.login.groupClaim | quote }} }
             - { name: Login__Lifetime, value: {{ .Values.login.lifetime | quote }} }
+            - { name: Login__MaxLifetime, value: {{ .Values.login.maxLifetime | quote }} }
             - { name: IdleTime, value: {{ .Values.sessions.idleTime | quote }} }
             - { name: IdleTimeOutdated, value: {{ .Values.sessions.idleTimeOutdated | quote }} }
             {{- range $name, $value := .Values.sessions.default }}

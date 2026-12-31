@@ -19,7 +19,7 @@ Create a confidential client with the authorization code flow:
 - The **ID token** needs a claim with the groups of the user, by default `groups`. Keycloak: a mapper of the type "Group Membership", without the full path.
 
 Whoever is in the group you name below may use everything. The group is only looked at when somebody signs in. Taken out of it, a login lasts until
-it hasn't been used for `login.lifetime`; a new master key ends all logins at once.
+it hasn't been used for `login.lifetime` (7 days), and never longer than `login.maxLifetime` (30 days). A new master key ends all logins at once.
 
 ## Secrets
 
@@ -27,6 +27,8 @@ The chart only names them.
 
 ```sh
 kubectl create namespace cloud-agent
+# The Controller may create pods. This keeps it from creating one with rights on the node.
+kubectl label namespace cloud-agent pod-security.kubernetes.io/enforce=baseline
 kubectl -n cloud-agent create secret generic cloud-agent-keys \
   --from-literal=master-key="$(openssl rand -hex 32)" --from-literal=controller-key="$(openssl rand -hex 32)"
 ```

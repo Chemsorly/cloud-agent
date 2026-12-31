@@ -45,6 +45,8 @@ public sealed class Cluster
         File.Delete(await images);
         await cluster._k3s.CopyAsync(await File.ReadAllBytesAsync("postgres.yaml"), "/tmp/postgres.yaml");
         await cluster._k3s.CopyAsync(await chart, "/tmp/chart.yaml");
+        // As the guide says. Everything has to work with it, sessions with sudo too.
+        await cluster.KubectlAsync("label", "namespace", "default", "pod-security.kubernetes.io/enforce=baseline");
         await cluster.KubectlAsync("apply", "-f", "/tmp/postgres.yaml", "-f", "/tmp/chart.yaml");
         try
         {
