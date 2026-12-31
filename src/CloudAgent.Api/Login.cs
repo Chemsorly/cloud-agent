@@ -117,9 +117,9 @@ internal static class Login
             {
                 await context.ChallengeAsync(properties);
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OpenIdConnectProtocolException)
             {
-                // The login server doesn't answer.
+                // The login server doesn't answer, or refuses us.
                 Fail(context, ex);
             }
         }).WithMetadata(new CallerMetadata(Caller.Anyone));

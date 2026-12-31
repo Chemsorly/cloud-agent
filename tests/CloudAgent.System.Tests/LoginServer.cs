@@ -19,7 +19,7 @@ public sealed class LoginServer : IAsyncLifetime
               "credentials": [ { "type": "password", "value": "bob" } ] }
           ],
           "clients": [ {
-            "clientId": "cloud-agent", "secret": "secret", "redirectUris": [ "*" ], "standardFlowEnabled": true,
+            "clientId": "cloud-agent", "secret": "secret", "redirectUris": [ "http://localhost*", "https://agents.example.com/signin-oidc" ], "standardFlowEnabled": true,
             "attributes": { "pkce.code.challenge.method": "S256" },
             "protocolMappers": [ {
               "name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
@@ -41,6 +41,9 @@ public sealed class LoginServer : IAsyncLifetime
 
     public Installation System { get; private set; } = null!;
 
+    /// <summary>The settings that name this server.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
@@ -49,13 +52,14 @@ public sealed class LoginServer : IAsyncLifetime
         using (var http = new HttpClient())
             (await http.GetAsync($"{_address.Address}/realms/test/protocol/openid-connect/auth?client_id=cloud-agent&response_type=code"
                 + $"&scope=openid&redirect_uri=http://localhost/&code_challenge_method=S256&code_challenge={new string('x', 43)}")).EnsureSuccessStatusCode();
-        System = await Shared.InstallAsync(withRunners: false, new Dictionary<string, string>
+        Settings = new Dictionary<string, string>
         {
             ["Login:Authority"] = $"{_address.Address}/realms/test",
             ["Login:ClientSecret"] = "secret",
             ["Login:Group"] = "agents",
             ["Login:Lifetime"] = "00:00:25"
-        });
+        };
+        System = await Shared.InstallAsync(withRunners: false, Settings);
     }
 
     public async Task DisposeAsync()
