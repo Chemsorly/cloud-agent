@@ -52,6 +52,18 @@ internal static class Steps
         }
     }
 
+    /// <summary>Waits until the agent has written this much of an answer that isn't complete yet.</summary>
+    public static async Task UntilWrittenAsync(this Installation system, TestSession session, string text)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!Text(await session.DraftAsync()).StartsWith(text))
+        {
+            if (clock.Elapsed > Timeout)
+                Assert.Fail($"Not written: {text}\n{string.Join('\n', system.Cluster.Output.TakeLast(60))}");
+            await Task.Delay(30);
+        }
+    }
+
     /// <summary>What belongs to a prompt, up to the next one.</summary>
     public static List<EventData> Turn(IEnumerable<EventData> log, Prompt prompt) =>
     [

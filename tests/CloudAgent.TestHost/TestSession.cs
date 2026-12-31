@@ -108,4 +108,16 @@ public sealed class TestSession
             throw new InvalidOperationException("The log has a gap.");
         return log;
     }
+
+    /// <summary>What is in progress, as it is in the database.</summary>
+    public async Task<IReadOnlyList<EventData>> DraftAsync()
+    {
+        await using var connection = new NpgsqlConnection(_postgres);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select items::text from drafts where session = $1", connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = Id });
+        return await command.ExecuteScalarAsync() is string items
+            ? [.. JsonSerializer.Deserialize<Entry[]>(items, ContractJson.Options)!.Select(e => e.Read()!)]
+            : [];
+    }
 }

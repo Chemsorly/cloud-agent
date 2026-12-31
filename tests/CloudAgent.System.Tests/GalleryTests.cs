@@ -7,6 +7,7 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>The chat view with everything it can show. The pictures end up in the folder "screenshots", CI keeps them.</summary>
+[Collection(nameof(Alone))]
 public sealed class GalleryTests : IAsyncLifetime
 {
     private static readonly string Pictures = Directory.CreateDirectory(
