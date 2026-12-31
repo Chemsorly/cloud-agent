@@ -1,5 +1,4 @@
 using CloudAgent.Contracts;
-using Npgsql;
 
 namespace CloudAgent.Api;
 
@@ -16,6 +15,10 @@ internal static class Endpoints
             string.IsNullOrWhiteSpace(wanted.Agent) || !IsComplete(wanted.Prompt) ? Results.BadRequest()
             : await store.CreateAsync(owner, wanted, ct) is { } session ? Results.Ok(session)
             : Results.Conflict());
+
+        browser.MapGet(Routes.Stream, async (
+                Guid session, long? after, Owner owner, SessionStream stream, CancellationToken ct) =>
+            await stream.OpenAsync(owner, session, after ?? 0, ct) ?? Results.NotFound());
 
         browser.MapPost(Routes.Prompts, async (
                 Guid session, Owner owner, Prompt prompt, SessionStore store, CancellationToken ct) =>
@@ -59,17 +62,8 @@ internal static class Endpoints
     }
 
     public static void MapController(this WebApplication app) =>
-        app.MapPost(Routes.Controller, async (
-                ControllerReport _, NpgsqlDataSource database, SessionKeys keys, CancellationToken ct) =>
-            {
-                await using var connection = await database.OpenConnectionAsync(ct);
-                return new ControllerPlan(await connection.QueryAsync("select id, awake, agent, machine from sessions", [], row =>
-                {
-                    var (id, awake) = (row.Get<Guid>("id"), row.Get<bool>("awake"));
-                    return new WantedSession(id, awake ? WantedState.Awake : WantedState.Asleep, row.Get<string>("agent")!,
-                        row.Json<Machine>("machine"), awake ? keys.For(id) : null);
-                }, ct));
-            })
+        app.MapPost(Routes.Controller, (ControllerReport report, ControllerStore store, CancellationToken ct) =>
+                store.CompareAsync(report, ct))
             .WithMetadata(new CallerMetadata(Caller.Controller));
 
     private static bool IsComplete(Prompt? prompt) =>

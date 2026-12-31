@@ -1,7 +1,8 @@
 using System.Net;
 using CloudAgent.Contracts;
 using Npgsql;
-using static CloudAgent.Api.Tests.TestSession;
+using CloudAgent.TestHost;
+using static CloudAgent.TestHost.TestSession;
 
 namespace CloudAgent.Api.Tests;
 
@@ -11,7 +12,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task A_prompt_that_is_sent_again_runs_once()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var address = Routes.For(Routes.Prompts, session.Id);
         Assert.Equal(HttpStatusCode.OK, await session.BrowserAsync(HttpMethod.Post, Routes.Sessions, session.New()));
         Assert.Single(await session.InboxAsync());
@@ -26,7 +27,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task Prompts_wait_in_order_and_are_shown_as_waiting()
     {
-        var session = await CreateAsync(api, start: false);
+        var session = await api.NewSessionAsync(start: false);
         Assert.Equal(SessionState.Starting, (await session.InfoAsync()).State);
         Prompt[] more = [new(Guid.NewGuid(), "Second"), new(Guid.NewGuid(), "Third")];
         foreach (var prompt in more)
@@ -39,7 +40,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task A_withdrawn_prompt_does_not_run_even_if_the_runner_has_it_already()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var address = Routes.For(Routes.Prompt, session.Id, session.FirstPrompt.Id);
         Assert.Equal(HttpStatusCode.NoContent, await session.BrowserAsync(HttpMethod.Delete, address));
         var batch = session.Batch(Event(1, new TurnStarted(session.FirstPrompt)));
@@ -54,7 +55,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task A_prompt_that_runs_can_not_be_withdrawn()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         Assert.Empty((await session.BeginTurnAsync()).Refused!);
 
         Assert.Equal(HttpStatusCode.Conflict, await session.BrowserAsync(
@@ -65,7 +66,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task Only_the_first_answer_counts()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         await session.SendAsync(Event(1, new Question("q1", "Colour?", [], AskingState.Open)));
         Assert.Equal(SessionState.WaitingForYou, (await session.InfoAsync()).State);
@@ -90,14 +91,14 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task A_question_is_closed_with_its_turn_but_stays_open_when_the_runner_is_lost()
     {
-        var ended = await CreateAsync(api);
+        var ended = await api.NewSessionAsync();
         await ended.BeginTurnAsync();
         await ended.SendAsync(Event(1, new Question("q1", "?", [], AskingState.Open)));
         await ended.SendAsync(Event(1, new TurnEnded(TurnEnd.Cancelled)));
         Assert.Equal([AskingState.Open, AskingState.Dismissed],
             (await ended.LogAsync()).Select(e => e.Read()).OfType<Question>().Select(q => q.State));
 
-        var lost = await CreateAsync(api);
+        var lost = await api.NewSessionAsync();
         await lost.BeginTurnAsync();
         await lost.SendAsync(Event(1, new Question("q1", "?", [], AskingState.Open)));
         await lost.StartRunnerAsync();
@@ -109,7 +110,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task Stop_is_meant_for_the_running_turn_only()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var address = Routes.For(Routes.Stop, session.Id);
         await session.BrowserAsync(HttpMethod.Post, address);
         Assert.DoesNotContain(await session.InboxAsync(), i => i.Kind == InboxKind.Stop);
@@ -125,7 +126,7 @@ public sealed class InboxTests(ApiFixture api)
     [Fact]
     public async Task A_change_is_announced_once_it_can_be_read()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await using var listener = new NpgsqlConnection(api.Postgres);
         await listener.OpenAsync();
         var heard = new List<string>();

@@ -6,7 +6,7 @@ namespace CloudAgent.Api;
 internal enum Outcome { Done, NotFound, Conflict }
 
 /// <summary>What browsers do with sessions. Every call takes the owner, and a session of somebody else doesn't exist.</summary>
-internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settings)
+internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settings, RunnerCaller runners)
 {
     public async Task<IReadOnlyList<SessionInfo>> ListAsync(Owner owner, CancellationToken ct)
     {
@@ -51,6 +51,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         session.Awake = true;
         session.Active = true;
         await session.SaveAsync(ct);
+        _ = runners.LookAsync(id);
         return Outcome.Done;
     }
 
@@ -95,6 +96,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await AddToInboxAsync(session, new InboxItem(0, InboxKind.Answer, Answer: answer), ct);
         session.Active = true;
         await session.SaveAsync(ct);
+        _ = runners.LookAsync(id);
         return Outcome.Done;
     }
 
@@ -108,6 +110,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
 
         await AddToInboxAsync(session, new InboxItem(0, InboxKind.Stop, Turn: turn), ct);
         await session.SaveAsync(ct);
+        _ = runners.LookAsync(id);
         return Outcome.Done;
     }
 
@@ -121,6 +124,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         session.Effort = model.Effort;
         await AddToInboxAsync(session, new InboxItem(0, InboxKind.Model, Model: model), ct);
         await session.SaveAsync(ct);
+        _ = runners.LookAsync(id);
         return Outcome.Done;
     }
 
@@ -128,7 +132,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         session.Connection.ExecuteAsync("insert into inbox (session, kind, item) values ($1, $2, $3::json)",
             [session.Id, item.Kind.ToString(), Sql.ToJson(item)], ct);
 
-    private static Task<List<SessionInfo>> ReadAsync(
+    internal static Task<List<SessionInfo>> ReadAsync(
         NpgsqlConnection connection, string condition, object?[] values, CancellationToken ct) => connection.QueryAsync(
         $"""
          select *, (select json_agg(item order by id) from inbox

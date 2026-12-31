@@ -40,4 +40,32 @@ jobs:
         run: dotnet build CloudAgent.slnx --configuration Release --nologo
 
       - name: Test
-        run: dotnet test CloudAgent.slnx --configuration Release --no-build --nologo
+        run: dotnet test CloudAgent.slnx --configuration Release --no-build --nologo --filter FullyQualifiedName!~CloudAgent.System
+
+  # Everything together, with real browsers. On its own, because the image with the browsers is large.
+  system:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('Directory.Packages.props', 'global.json', '**/*.csproj') }}
+          restore-keys: nuget-
+
+      - name: Build and fetch the browsers
+        run: |
+          docker pull --quiet mcr.microsoft.com/playwright:v1.66.1-noble &
+          dotnet build tests/CloudAgent.System.Tests --configuration Release --nologo
+          wait
+
+      - name: Test
+        run: dotnet test tests/CloudAgent.System.Tests --configuration Release --no-build --nologo

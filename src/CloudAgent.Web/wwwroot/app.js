@@ -1,0 +1,23 @@
+// The few things only JavaScript can do.
+window.cloudAgent = {
+    onAwake(listener) {
+        const tell = () => listener.invokeMethodAsync('OnAwake');
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) tell(); });
+        window.addEventListener('online', tell);
+    }
+};
+
+// During an update two versions of the API run side by side, and a file can be asked from the one that doesn't have it. The page
+// then loads once more. Only once, so a real mistake doesn't end in a loop.
+window.addEventListener('error', event => {
+    if (event.target instanceof HTMLScriptElement || event.target instanceof HTMLLinkElement)
+        window.cloudAgent.loadAgain();
+}, true);
+window.cloudAgent.loadAgain = () => {
+    if (sessionStorage.getItem('loadedAgain'))
+        return;
+    sessionStorage.setItem('loadedAgain', 'yes');
+    location.reload();
+};
+window.addEventListener('DOMContentLoaded', () =>
+    Blazor.start().then(() => sessionStorage.removeItem('loadedAgain'), window.cloudAgent.loadAgain));

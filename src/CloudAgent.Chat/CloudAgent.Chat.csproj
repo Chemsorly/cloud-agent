@@ -5,4 +5,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+  </ItemGroup>
 </Project>

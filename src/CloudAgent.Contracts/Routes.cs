@@ -7,9 +7,15 @@ public static partial class Routes
 {
     // Browser to API, public port.
 
+    /// <summary>A header in every answer: the commit the API was built from. The web app is part of the same build.</summary>
+    public const string VersionHeader = "X-Version";
+
     /// <summary>GET: <see cref="SessionList"/>. POST: <see cref="NewSession"/>, answered with <see cref="SessionInfo"/>.</summary>
     public const string Sessions = "/api/sessions";
-    /// <summary>GET, server-sent events: everything after <c>?after=N</c>, then the draft, then what is new.</summary>
+    /// <summary>
+    /// GET, server-sent events: a <see cref="StreamPart"/> with everything after <c>?after=N</c>, then one with every change. An
+    /// empty one is only a sign of life.
+    /// </summary>
     public const string Stream = "/api/sessions/{session}/stream";
     /// <summary>POST: <see cref="Contracts.Prompt"/>.</summary>
     public const string Prompts = "/api/sessions/{session}/prompts";

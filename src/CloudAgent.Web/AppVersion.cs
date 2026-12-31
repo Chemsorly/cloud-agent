@@ -1,0 +1,22 @@
+using System.Reflection;
+
+namespace CloudAgent.Web;
+
+/// <summary>Notices that the API was updated while this tab was open. App and API come from the same build.</summary>
+public sealed class AppVersion
+{
+    private static readonly string Own =
+        typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+
+    public bool IsOutdated { get; private set; }
+
+    public event Action? Changed;
+
+    public void Compare(HttpResponseMessage response)
+    {
+        if (IsOutdated || !response.Headers.TryGetValues(Contracts.Routes.VersionHeader, out var versions) || versions.Single() == Own)
+            return;
+        IsOutdated = true;
+        Changed?.Invoke();
+    }
+}

@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
+    <ProjectReference Include="../CloudAgent.Web/CloudAgent.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CloudAgent.Api.Tests" />

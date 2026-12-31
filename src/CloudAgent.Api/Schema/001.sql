@@ -18,7 +18,8 @@ create table sessions (
     open_turn     int,                          -- null: no turn is running
     open_askings  text[] not null default '{}', -- ids of questions without an answer
     runner_start  uuid,                         -- null: no runner has started since the session woke up
-    runner_batch  bigint not null default 0     -- last batch of this start
+    runner_batch  bigint not null default 0,    -- last batch of this start
+    runner_url    text                          -- where the runner listens, as the Controller sees it; null: not ready
 );
 create index on sessions (owner, last_activity desc);
 
