@@ -1,5 +1,21 @@
 # Secrets are only named here. The chart creates none of them.
 
+# What browsers have in their address bar. Empty: https and the host of the ingress.
+address: ""
+
+# Any login server with OpenID Connect, for example Keycloak. It has to know the address above with the path /signin-oidc.
+login:
+  # For example https://login.example.com/realms/home
+  authority: ""
+  clientId: cloud-agent
+  existingSecret: ""
+  clientSecretKey: client-secret
+  # Whoever is in this group may use everything. The name has to be in this claim of the ID token.
+  group: ""
+  groupClaim: groups
+  # Counts from the last use.
+  lifetime: "7.00:00:00"
+
 image:
   registry: docker.io/chemsorly
   # For API and Controller. Sessions use the image that was built together with the Controller.
@@ -41,7 +57,8 @@ database:
   passwordKey: password
 
 keys:
-  # Two long random values. All sessions depend on the first one: if it changes, running runners lose their access.
+  # Two long random values. The first one needs at least 32 characters. If it changes, running runners lose their access,
+  # everybody has to sign in again, and stored variables and tokens have to be entered anew.
   existingSecret: ""
   masterKeyKey: master-key
   controllerKeyKey: controller-key

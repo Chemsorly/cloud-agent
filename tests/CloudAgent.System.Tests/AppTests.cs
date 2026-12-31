@@ -170,6 +170,13 @@ public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunn
         await other.SendAsync(Event(1, new TurnEnded(TurnEnd.Failed, "API Error")));
 
         var page = await OpenAsync(user, phone: phone, colors: colors);
+        var refused = new List<string>();
+        page.Console += (_, message) =>
+        {
+            if (message.Text.Contains("Content Security Policy"))
+                refused.Add(message.Text);
+        };
+        await page.ReloadAsync();
         await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
         await PictureAsync("list");
         await Expect(page.GetByLabel("Task")).ToBeVisibleAsync(new() { Visible = !phone });
@@ -190,6 +197,7 @@ public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunn
         await page.GotoAsync($"{_system.Address}/nothing/here");
         await Expect(page.GetByText("There is nothing here")).ToBeVisibleAsync();
         await PictureAsync("nothing");
+        Assert.Empty(refused);
 
         async Task PictureAsync(string name)
         {

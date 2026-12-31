@@ -1,0 +1,20 @@
+@page "/no-access"
+@layout EmptyLayout
+
+<PageTitle>No access</PageTitle>
+@if (Failed)
+{
+    <h1>Signing in didn't work</h1>
+    <p class="muted">It was cancelled, took too long, or the login server can't be reached.</p>
+    <a class="btn primary" href="login" target="_top">Try again</a>
+}
+else
+{
+    <h1>You have no access</h1>
+    <p class="muted">Signing in worked, but your account is not in the group that may use this.</p>
+    <a class="btn primary" href="login?again=true" target="_top">Sign in with another account</a>
+}
+
+@code {
+    [SupplyParameterFromQuery] public bool Failed { get; set; }
+}

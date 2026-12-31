@@ -12,6 +12,12 @@ public static partial class Routes
 
     /// <summary>GET: <see cref="SessionList"/>. POST: <see cref="NewSession"/>, answered with <see cref="SessionInfo"/>.</summary>
     public const string Sessions = "/api/sessions";
+    /// <summary>Every call of a browser that changes something has it. Other sites can't send it.</summary>
+    public const string OwnHeader = "X-Cloud-Agent";
+
+    /// <summary>GET, a page: signs in and comes back to the path in <c>?to=</c>. <c>?again=true</c> asks for the password anew.</summary>
+    public const string Login = "/login";
+
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 

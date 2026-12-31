@@ -21,16 +21,22 @@ builder.Services.AddSingleton<RunnerStore>();
 builder.Services.AddSingleton<ControllerStore>();
 builder.Services.AddSingleton<SessionNews>();
 builder.Services.AddHostedService(services => services.GetRequiredService<SessionNews>());
+builder.Services.AddLogin(settings.Login);
+// It warns about a key ring that nobody uses, see Protection.
+builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
 builder.Services.AddHttpClient<RunnerCaller>(http => http.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers();
 
 var app = builder.Build();
 await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
 
-app.UseVersionHeader();
+app.UsePublicAddress(settings);
+app.UseHeaders();
+app.UseAuthentication();
 app.UseMiddleware<AccessCheck>();
 app.MapBrowser();
 app.MapRunner();
 app.MapController();
 app.MapHealth();
+app.MapLogin();
 app.MapWebApp();
 app.Run();

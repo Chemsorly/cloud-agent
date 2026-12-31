@@ -1,0 +1,143 @@
+using System.Security.Claims;
+using CloudAgent.Contracts;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+
+namespace CloudAgent.Api;
+
+internal sealed class LoginSettings
+{
+    /// <summary>For example <c>https://login.example.com/realms/home</c>.</summary>
+    public string Authority { get; init; } = "";
+
+    public string ClientId { get; init; } = "cloud-agent";
+    public string ClientSecret { get; init; } = "";
+
+    /// <summary>Whoever is in it may use everything. There are no roles.</summary>
+    public string Group { get; init; } = "";
+
+    /// <summary>The claim of the ID token with the groups.</summary>
+    public string GroupClaim { get; init; } = "groups";
+
+    /// <summary>Counts from the last use.</summary>
+    public TimeSpan Lifetime { get; init; } = TimeSpan.FromDays(7);
+}
+
+/// <summary>Signing in with OpenID Connect. After that only our own cookie counts; no token of the login server is kept.</summary>
+internal static class Login
+{
+    private const string Again = "again";
+
+    public static void AddLogin(this IServiceCollection services, LoginSettings settings)
+    {
+        // Every replica has the same key, so each accepts the cookies of the others.
+        services.AddSingleton<IDataProtectionProvider, Protection>();
+        services
+            .AddAuthentication(options =>
+            {
+                options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+            })
+            .AddCookie(cookie =>
+            {
+                cookie.Cookie.Name = "__Host-cloud-agent";
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                cookie.Cookie.SameSite = SameSiteMode.Strict;
+                cookie.ExpireTimeSpan = settings.Lifetime;
+                cookie.SlidingExpiration = true;
+            })
+            .AddOpenIdConnect(oidc =>
+            {
+                oidc.Authority = settings.Authority;
+                oidc.RequireHttpsMetadata = settings.Authority.StartsWith("https:");
+                oidc.ClientId = settings.ClientId;
+                oidc.ClientSecret = settings.ClientSecret;
+                oidc.ResponseType = OpenIdConnectResponseType.Code;
+                oidc.ResponseMode = OpenIdConnectResponseMode.Query;
+                oidc.CorrelationCookie.SameSite = SameSiteMode.Lax;
+                oidc.NonceCookie.SameSite = SameSiteMode.Lax;
+                oidc.MapInboundClaims = false;
+                oidc.ClaimActions.Clear();
+                oidc.Scope.Clear();
+                oidc.Scope.Add("openid");
+                oidc.Scope.Add("profile");
+                oidc.Events = new OpenIdConnectEvents
+                {
+                    OnRedirectToIdentityProvider = context =>
+                    {
+                        if (context.Properties.Items.ContainsKey(Again))
+                            context.ProtocolMessage.Prompt = OpenIdConnectPrompt.Login;
+                        return Task.CompletedTask;
+                    },
+                    OnTokenValidated = context =>
+                    {
+                        var user = context.Principal!;
+                        if (!user.HasClaim(settings.GroupClaim, settings.Group))
+                        {
+                            context.Response.Redirect("/no-access");
+                            context.HandleResponse();
+                            return Task.CompletedTask;
+                        }
+                        // The cookie travels with every request, so it has only what is needed.
+                        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
+                            [new Claim("iss", user.FindFirstValue("iss")!), new Claim("sub", user.FindFirstValue("sub")!)],
+                            CookieAuthenticationDefaults.AuthenticationScheme));
+                        return Task.CompletedTask;
+                    },
+                    // Cancelled, took too long, or the back button. The page offers another try.
+                    OnRemoteFailure = context =>
+                    {
+                        Fail(context.HttpContext, context.Failure);
+                        context.HandleResponse();
+                        return Task.CompletedTask;
+                    }
+                };
+            });
+    }
+
+    /// <summary>Calls get a plain 401. Only this address leads to the login server.</summary>
+    public static void MapLogin(this WebApplication app) =>
+        app.MapGet(Routes.Login, async (HttpContext context, string? to, bool? again) =>
+        {
+            var properties = new AuthenticationProperties
+            {
+                RedirectUri = IsOwnPath(to) ? to : "/",
+                IsPersistent = true
+            };
+            if (again == true)
+                properties.Items[Again] = "";
+            try
+            {
+                await context.ChallengeAsync(properties);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The login server doesn't answer.
+                Fail(context, ex);
+            }
+        }).WithMetadata(new CallerMetadata(Caller.Anyone));
+
+    /// <summary>When the login of this request ends, if nobody uses it any more.</summary>
+    public static CancellationTokenSource EndsWithLogin(this HttpContext context, CancellationToken ct)
+    {
+        var end = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties?.ExpiresUtc is { } expires)
+            end.CancelAfter(expires > DateTimeOffset.UtcNow ? expires - DateTimeOffset.UtcNow : TimeSpan.Zero);
+        return end;
+    }
+
+    private static void Fail(HttpContext context, Exception? reason)
+    {
+        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(Login))
+            .LogWarning(reason, "Signing in failed");
+        context.Response.Redirect("/no-access?failed=true");
+    }
+
+    /// <summary>A link must not lead from our login to another site. Browsers read a backslash as a slash.</summary>
+    private static bool IsOwnPath(string? path) =>
+        path is ['/', ..] && !path.StartsWith("//") && !path.StartsWith("/\\") && !path.Any(char.IsControl);
+}

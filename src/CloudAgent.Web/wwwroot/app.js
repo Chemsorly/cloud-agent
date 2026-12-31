@@ -1,5 +1,17 @@
 // The few things only JavaScript can do.
 window.cloudAgent = {
+    // Says no when no call has worked since the last time, so a browser that refuses the cookie doesn't go round in circles.
+    signIn(address) {
+        if (sessionStorage.getItem('signingIn'))
+            return false;
+        sessionStorage.setItem('signingIn', 'yes');
+        location.assign(address);
+        return true;
+    },
+    signedIn() {
+        sessionStorage.removeItem('signingIn');
+        return true;
+    },
     onAwake(listener) {
         document.addEventListener('visibilitychange', () => listener.invokeMethodAsync(document.hidden ? 'OnHidden' : 'OnAwake'));
         window.addEventListener('online', () => { if (!document.hidden) listener.invokeMethodAsync('OnAwake'); });

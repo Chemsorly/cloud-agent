@@ -1,3 +1,4 @@
+using System.Net;
 using CloudAgent.Contracts;
 using CloudAgent.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,8 +24,8 @@ public sealed class Installation : IAsyncDisposable
     private Installation(string postgres, IReadOnlyDictionary<string, string> settings, int? port)
     {
         (Postgres, _settings) = (postgres, settings);
-        _browsers = new Balancer(() => [.. _replicas.ToArray().Select(r => r.PublicPort)], port);
-        _runners = new Balancer(() => [.. _replicas.ToArray().Select(r => r.InternalPort)]);
+        _browsers = new Balancer(() => [.. _replicas.ToArray().Select(r => new DnsEndPoint("127.0.0.1", r.PublicPort))], port);
+        _runners = new Balancer(() => [.. _replicas.ToArray().Select(r => new DnsEndPoint("127.0.0.1", r.InternalPort))]);
         Cluster = new LocalCluster(() => _runners.Address);
     }
 

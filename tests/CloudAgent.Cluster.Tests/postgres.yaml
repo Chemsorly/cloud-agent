@@ -6,7 +6,7 @@ stringData: { username: postgres, password: only-for-this-test }
 apiVersion: v1
 kind: Secret
 metadata: { name: keys }
-stringData: { master-key: master-key-for-tests, controller-key: controller-key-for-tests }
+stringData: { master-key: master-key-for-tests-with-32-characters, controller-key: controller-key-for-tests }
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -6,6 +6,7 @@
   <ItemGroup>
     <PackageVersion Include="KubernetesClient" Version="21.0.41" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
@@ -20,7 +21,8 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Only because KubernetesClient asks for a version with a known weakness. -->
+    <!-- Only because KubernetesClient and OpenIdConnect ask for versions with a known weakness. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

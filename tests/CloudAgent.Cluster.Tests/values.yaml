@@ -2,4 +2,7 @@ image: { registry: cloud-agent.local, tag: test, pullPolicy: Never }
 agents: { claude: { image: "cloud-agent.local/cloud-agent-session-fake:test" } }
 database: { host: postgres, name: postgres, existingSecret: database }
 keys: { existingSecret: keys }
+# Nobody signs in here: the tests of the login are in CloudAgent.System.Tests.
+address: http://localhost
+login: { authority: "https://login.invalid", existingSecret: keys, clientSecretKey: controller-key, group: nobody }
 sessions: { root: { allowed: true } }

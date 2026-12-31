@@ -13,6 +13,8 @@ RUN for project in Api Controller Runner; do \
     done
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute-chiseled AS api
+# The API names its two ports itself.
+ENV ASPNETCORE_HTTP_PORTS=
 WORKDIR /app
 COPY --from=build /out/Api/ ./
 ENV DOTNET_EnableDiagnostics=0

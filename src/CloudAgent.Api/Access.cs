@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using CloudAgent.Contracts;
 
 namespace CloudAgent.Api;
 
@@ -50,7 +51,7 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
         var allowed = caller switch
         {
             Caller.Anyone => true,
-            Caller.Browser => context.GetEndpoint() is null || Owner.From(context.User) is not null,
+            Caller.Browser => context.GetEndpoint() is null || Owner.From(context.User) is not null && IsOwnPage(context.Request),
             Caller.Runner => Guid.TryParse(context.GetRouteValue("session") as string, out var session)
                              && HasKey(context, keys.For(session)),
             Caller.Controller => HasKey(context, settings.ControllerKey),
@@ -58,6 +59,10 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
         };
         return allowed ? next(context) : Refuse(context, StatusCodes.Status401Unauthorized);
     }
+
+    /// <summary>The cookie alone is not enough to change something: a browser may send it for another site.</summary>
+    private static bool IsOwnPage(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || request.Headers.ContainsKey(Routes.OwnHeader);
 
     private static bool HasKey(HttpContext context, string key) => CryptographicOperations.FixedTimeEquals(
         Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString()), Encoding.UTF8.GetBytes($"Bearer {key}"));
