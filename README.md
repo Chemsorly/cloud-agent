@@ -29,3 +29,12 @@ dotnet test CloudAgent.slnx
 ```
 
 The tests need Docker, for a Postgres of their own, but no login. They use a small scripted agent, `tests/CloudAgent.FakeAgent`.
+
+On a machine without Docker:
+
+```sh
+dotnet test CloudAgent.slnx --filter Category!=E2E
+```
+
+This leaves out `CloudAgent.Api.Tests`, `CloudAgent.System.Tests` and `CloudAgent.Cluster.Tests`. A test that needs Docker belongs in one
+of these three.
