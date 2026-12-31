@@ -1,0 +1,62 @@
+using System.Text.RegularExpressions;
+
+namespace CloudAgent.Contracts;
+
+/// <summary>Every address, as a template for the server. Clients fill it with <see cref="For"/>.</summary>
+public static partial class Routes
+{
+    // Browser to API, public port.
+
+    /// <summary>GET: <see cref="SessionList"/>. POST: <see cref="NewSession"/>, answered with <see cref="SessionInfo"/>.</summary>
+    public const string Sessions = "/api/sessions";
+    /// <summary>GET, server-sent events: everything after <c>?after=N</c>, then the draft, then what is new.</summary>
+    public const string Stream = "/api/sessions/{session}/stream";
+    /// <summary>POST: <see cref="Contracts.Prompt"/>.</summary>
+    public const string Prompts = "/api/sessions/{session}/prompts";
+    /// <summary>DELETE: withdraws it. 409 when the agent has started it.</summary>
+    public const string Prompt = "/api/sessions/{session}/prompts/{prompt}";
+    /// <summary>POST: <see cref="Answer"/>. 409 when it was answered already.</summary>
+    public const string Answers = "/api/sessions/{session}/answers";
+    /// <summary>POST, no content.</summary>
+    public const string Stop = "/api/sessions/{session}/stop";
+    /// <summary>PUT: <see cref="ModelChoice"/>, from the next prompt on.</summary>
+    public const string Model = "/api/sessions/{session}/model";
+
+    // Runner to API, internal port, with the key of the session.
+
+    /// <summary>POST: <see cref="Contracts.RunnerStart"/>, answered with <see cref="RunnerSession"/>.</summary>
+    public const string RunnerStart = "/runner/{session}/start";
+    /// <summary>POST: <see cref="RunnerBatch"/>. 409 when another start of the runner has taken over.</summary>
+    public const string RunnerBatches = "/runner/{session}/batches";
+    /// <summary>GET: <see cref="Inbox"/>.</summary>
+    public const string RunnerInbox = "/runner/{session}/inbox";
+    /// <summary>GET: the content of an <see cref="AttachedFile"/>.</summary>
+    public const string RunnerFile = "/runner/{session}/files/{file}";
+
+    // API to runner, in the pod, with the same key.
+
+    /// <summary>POST, no content: look into the inbox.</summary>
+    public const string Look = "/look";
+    /// <summary>GET: <see cref="Folder"/> for <c>?path=</c>, relative to the workspace.</summary>
+    public const string WorkspaceFolder = "/workspace/folder";
+    /// <summary>GET and PUT: the content of the file at <c>?path=</c>, relative to the workspace.</summary>
+    public const string WorkspaceFile = "/workspace/file";
+
+    // Controller to API, internal port, with a key of its own.
+
+    /// <summary>POST: <see cref="ControllerReport"/>, answered with <see cref="ControllerPlan"/>.</summary>
+    public const string Controller = "/controller";
+
+    /// <summary>Puts the values into the template, in order.</summary>
+    public static string For(string template, params object[] values)
+    {
+        var next = 0;
+        var filled = Placeholder().Replace(template, _ => Uri.EscapeDataString($"{values[next++]}"));
+        return next == values.Length
+            ? filled
+            : throw new ArgumentException($"'{template}' takes {next} values, not {values.Length}.", nameof(values));
+    }
+
+    [GeneratedRegex(@"\{\w+\}")]
+    private static partial Regex Placeholder();
+}
