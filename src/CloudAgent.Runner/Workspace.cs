@@ -69,15 +69,17 @@ internal sealed class Workspace(RunnerSettings settings)
             foreach (var item in items)
             {
                 ct.ThrowIfCancellationRequested();
+                // On Windows a backslash would lead to another folder.
+                var name = item.Name.Replace('\\', '_');
                 if (item is DirectoryInfo)
                 {
-                    await AddAsync($"{from}/{item.Name}", $"{to}{item.Name}/");
+                    await AddAsync($"{from}/{item.Name}", $"{to}{name}/");
                     continue;
                 }
                 await using var file = Read($"{from}/{item.Name}");
                 if (file is null)
                     continue;
-                var entry = zip.CreateEntry(to + item.Name, CompressionLevel.Fastest);
+                var entry = zip.CreateEntry(to + name, CompressionLevel.Fastest);
                 await using var content = await entry.OpenAsync(ct);
                 await file.CopyToAsync(content, ct);
             }
