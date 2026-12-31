@@ -5,7 +5,7 @@ Self-hosted agent sessions in the browser: start a task, turn the device off, an
 Each session runs in its own throwaway pod on Kubernetes and keeps its files on a drive of its own. When nobody needs it, the pod
 goes away and the drive stays. The first supported agent is Claude Code, on your own subscription; OpenCode comes next.
 
-**Status:** under construction, nothing to install yet.
+**Status:** under construction. The images are not published yet; how it is installed is in [docs/install.md](docs/install.md).
 
 ## Projects
 
