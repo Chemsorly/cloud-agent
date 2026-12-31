@@ -14,6 +14,7 @@ create table sessions (
     restart       text,                         -- null, AfterTurn, Now: the pod is replaced by one with the new machine
     deleted_at    timestamptz,                  -- pod and drive are being removed, the row goes last
     awake         boolean not null,
+    woken_at      timestamptz default now(),    -- null: a runner has started since then
     created_at    timestamptz not null default now(),
     last_activity timestamptz not null default now(),
     last_seq      bigint not null default 0,

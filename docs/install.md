@@ -1,0 +1,96 @@
+# Run it on your cluster
+
+## What it needs
+
+- **Kubernetes** with a network plugin that enforces network policies. Without that, sessions can reach your private network.
+- **Postgres** 18, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
+- **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
+- **A login server** with OpenID Connect, for example Keycloak.
+- **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
+- **A subscription** for the agent. For Claude: a token from `claude setup-token`.
+
+Nodes can be x86 or ARM.
+
+## Login server
+
+Create a confidential client with the authorization code flow:
+
+- Redirect address: `https://<your host>/signin-oidc`
+- The **ID token** needs a claim with the groups of the user, by default `groups`. Keycloak: a mapper of the type "Group Membership", without the full path.
+
+Whoever is in the group you name below may use everything. The group is only looked at when somebody signs in. Taken out of it, a login lasts until
+it hasn't been used for `login.lifetime`; a new master key ends all logins at once.
+
+## Secrets
+
+The chart only names them.
+
+```sh
+kubectl create namespace cloud-agent
+kubectl -n cloud-agent create secret generic cloud-agent-keys \
+  --from-literal=master-key="$(openssl rand -hex 32)" --from-literal=controller-key="$(openssl rand -hex 32)"
+```
+
+| Secret | Keys | Content |
+|---|---|---|
+| `cloud-agent-keys` | `master-key`, `controller-key` | Random, the first with at least 32 characters |
+| `cloud-agent-database` | `username`, `password` | |
+| `cloud-agent-login` | `client-secret` | Of the client on the login server |
+| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` | Every key becomes a variable in the sessions |
+
+**Keep a copy of the master key.** Variables and tokens from the settings page are encrypted with it. With another key they have to be entered again.
+
+## Install
+
+```yaml
+# values.yaml
+ingress:
+  enabled: true
+  host: agents.example.com
+login:
+  authority: https://login.example.com/realms/home
+  group: agents
+  existingSecret: cloud-agent-login
+database:
+  host: postgres.example.com
+  existingSecret: cloud-agent-database
+keys:
+  existingSecret: cloud-agent-keys
+agents:
+  claude:
+    loginSecret: cloud-agent-claude
+```
+
+```sh
+helm upgrade --install cloud-agent charts/cloud-agent --namespace cloud-agent --values values.yaml
+```
+
+Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yaml): limits, defaults, storage, sudo, metrics.
+
+**Private networks.** Sessions reach the internet, but no private addresses. If something in your network has a public address, add it to
+`sessions.network.blockedRanges`.
+
+**Sudo** is off. With `sessions.root.allowed` a session can become root in its container. It then runs in a user namespace, which needs
+Kubernetes 1.36 and Linux 6.3 on the node, and a storage driver that can do it.
+
+## Keep it running
+
+- **Backup:** the database has the chats, the drives have the files. Take snapshots of both.
+- **Updates:** API and Controller are replaced one by one. Sessions that are at work go on with their old image, and get the new one after their next sleep.
+- **Metrics:** with `metrics.otlpEndpoint` set, the API reports through OpenTelemetry:
+
+| Metric | Meaning |
+|---|---|
+| `cloud_agent.sessions` | Sessions by `state`: `asleep`, `awake`, `cant_start`. Two replicas can report the same ones, so take the highest |
+| `cloud_agent.wake_up.duration` | Seconds from a message to a sleeping session until its runner is there |
+| `cloud_agent.turns` | Ended turns by `reason`, for example `Done`, `Interrupted`, `OutOfMemory`, `LimitReached`, `LoginExpired` |
+| `cloud_agent.failed_starts` | Pods that can't start, by `problem` |
+
+## When something is wrong
+
+| What you see | Where to look |
+|---|---|
+| "This session can't start" | The text below it comes from the cluster, for example a missing secret |
+| "You have no access" | The claim with the groups is not in the ID token, or has another name |
+| "Signing in didn't work" | Log of the API. Often the redirect address, or a host name that isn't the one in the address bar (`address`) |
+| Live updates stop after a minute | The ingress cuts long answers |

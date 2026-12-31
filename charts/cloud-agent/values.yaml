@@ -63,6 +63,12 @@ keys:
   masterKeyKey: master-key
   controllerKeyKey: controller-key
 
+metrics:
+  # A collector for OpenTelemetry, for example http://collector.monitoring:4317. Empty: no metrics.
+  otlpEndpoint: ""
+  # grpc or http/protobuf. For the second one, the address has to end with /v1/metrics.
+  protocol: grpc
+
 agents:
   claude:
     # Empty: the image that was built together with the Controller.

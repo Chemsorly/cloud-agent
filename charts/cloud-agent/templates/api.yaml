@@ -60,6 +60,10 @@ spec:
             {{- range $index, $name := keys .Values.agents | sortAlpha }}
             - { name: Agents__{{ $index }}, value: {{ $name }} }
             {{- end }}
+            {{- with .Values.metrics.otlpEndpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: {{ $.Values.metrics.protocol }} }
+            {{- end }}
           # Ready means that the database answers.
           readinessProbe:
             httpGet: { path: /health, port: public }

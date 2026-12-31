@@ -30,6 +30,7 @@ internal sealed class LockedSession : IAsyncDisposable
         Effort = row.Get<string>("effort");
         Machine = row.Json<Machine>("machine");
         Awake = row.Get<bool>("awake");
+        WokenAt = row.Get<DateTimeOffset?>("woken_at");
         LastSeq = row.Get<long>("last_seq");
         LastTurn = row.Get<int>("last_turn");
         OpenTurn = row.Get<int?>("open_turn");
@@ -62,7 +63,20 @@ internal sealed class LockedSession : IAsyncDisposable
     public Restart? Restart { get; set; }
     public string? Model { get; set; }
     public string? Effort { get; set; }
-    public bool Awake { get; set; }
+    public bool Awake
+    {
+        get;
+        set
+        {
+            if (value && !field)
+                WokenAt = DateTimeOffset.UtcNow;
+            field = value;
+        }
+    }
+
+    /// <summary>Null when a runner has started since then.</summary>
+    public DateTimeOffset? WokenAt { get; set; }
+
     public long LastSeq { get; private set; }
     public int LastTurn { get; set; }
     public int? OpenTurn { get; set; }
@@ -140,19 +154,21 @@ internal sealed class LockedSession : IAsyncDisposable
                 last_activity = case when $12 then now() else last_activity end, machine = $13::json, runner_url = $14,
                 pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18,
                 turn_since = $19, last_end = $20, last_line = $21,
-                name_chosen = $22, has_started = $23, restart = $24
+                name_chosen = $22, has_started = $23, restart = $24, woken_at = $25
             where id = $1
             """,
             [
                 Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
                 Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt,
                 TurnSince?.ToUniversalTime(), LastEnd?.ToString(), LastLine,
-                IsNameChosen, HasStarted, Restart?.ToString()
+                IsNameChosen, HasStarted, Restart?.ToString(), WokenAt?.ToUniversalTime()
             ], ct);
 
         // Only says "look". Postgres sends it when the change is visible to others.
         await Connection.ExecuteAsync("select pg_notify('session', $1)", [Id.ToString()], ct);
         await _transaction.CommitAsync(ct);
+        foreach (var end in _events.Select(e => e.Read()).OfType<TurnEnded>())
+            Metrics.TurnEnded(Agent, end.Reason);
     }
 
     /// <summary>Without <see cref="SaveAsync"/> before, nothing has changed.</summary>

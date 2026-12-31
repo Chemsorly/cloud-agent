@@ -27,7 +27,10 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
                 await StoreAsync(now, ct);
         }
 
-        return new ControllerPlan([.. (await ReadAsync(ct)).Select(s => new WantedSession(
+        var sessions = await ReadAsync(ct);
+        Metrics.Report(sessions.Where(s => s.State != WantedState.Deleted)
+            .Select(s => s.State == WantedState.Asleep ? "asleep" : s.PodState == PodState.CantStart ? "cant_start" : "awake"));
+        return new ControllerPlan([.. sessions.Select(s => new WantedSession(
             s.Id, s.State, s.Agent, s.Machine, s.State == WantedState.Awake ? keys.For(s.Id) : null))]);
     }
 
@@ -100,12 +103,15 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
             session.Restart = null;
         }
 
+        var isFailure = now.Pod == PodState.CantStart && session.PodState != PodState.CantStart;
         session.PodState = now.Pod;
         session.PodProblem = now.Problem;
         session.PodDetail = now.Detail;
         var canBeCalled = session.RunnerUrl is null && UrlOf(now) is not null;
         session.RunnerUrl = UrlOf(now);
         await session.SaveAsync(ct);
+        if (isFailure)
+            Metrics.StartFailed(now.Problem);
         // Nobody could tell it about what has arrived since its start.
         if (canBeCalled)
             _ = runners.LookAsync(now.SessionId);

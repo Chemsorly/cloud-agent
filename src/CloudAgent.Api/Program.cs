@@ -1,6 +1,8 @@
 using CloudAgent.Api;
 using CloudAgent.Contracts;
 using Npgsql;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
 var settings = ApiSettings.From(builder.Configuration);
@@ -29,6 +31,10 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error)
 builder.Services.AddHttpClient<RunnerCaller>(http => http.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers();
 builder.Services.AddHttpClient<WorkspaceCaller>(http => http.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) }).RemoveAllLoggers();
+
+if (!string.IsNullOrEmpty(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+    builder.Services.AddOpenTelemetry().ConfigureResource(resource => resource.AddService("cloud-agent"))
+        .WithMetrics(metrics => metrics.AddMeter(Metrics.Name).AddOtlpExporter());
 
 var app = builder.Build();
 await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());

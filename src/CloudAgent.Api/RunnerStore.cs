@@ -22,9 +22,13 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
             session.RunnerStart = start.StartId;
             session.RunnerBatch = 0;
             session.HasStarted = true;
+            var waited = DateTimeOffset.UtcNow - session.WokenAt;
+            session.WokenAt = null;
             // From now on the home directory holds programs for this processor.
             session.Machine = session.Machine with { Architecture = session.Machine.Architecture ?? start.Architecture };
             await session.SaveAsync(ct);
+            if (waited is { } duration)
+                Metrics.WokeUp(session.Agent, duration);
         }
         return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
             session.Model is { } model ? new ModelChoice(model, session.Effort) : null,
