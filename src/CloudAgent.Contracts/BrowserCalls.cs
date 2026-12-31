@@ -32,16 +32,11 @@ public enum SessionState
 }
 
 /// <summary>
-/// The names of the server-sent events a browser gets from <see cref="Routes.Stream"/>. It ignores names it doesn't know.
+/// What a browser gets from <see cref="Routes.Stream"/>, as server-sent events. All of one message belongs together: a text that is
+/// finished leaves the draft in the same message in which it arrives as an entry.
 /// </summary>
-public static class StreamEvents
-{
-    /// <summary>A <see cref="SessionEvent"/>. Its <c>seq</c> is also the id of the server-sent event.</summary>
-    public const string Entry = "entry";
-
-    /// <summary>A list of <see cref="Contracts.Entry"/>: everything in progress. Replaces the draft before it.</summary>
-    public const string Draft = "draft";
-
-    /// <summary>A <see cref="SessionInfo"/>, whenever something in it changed.</summary>
-    public const string Session = "session";
-}
+/// <param name="Events">New entries of the chat log. The next connection asks for everything after the last one.</param>
+/// <param name="Draft">Everything in progress, replaces the draft before it. Null when nothing changed.</param>
+/// <param name="Session">Null when nothing changed.</param>
+public sealed record StreamPart(
+    IReadOnlyList<SessionEvent> Events, IReadOnlyList<Entry>? Draft = null, SessionInfo? Session = null);

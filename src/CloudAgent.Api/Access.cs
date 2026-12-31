@@ -7,6 +7,8 @@ namespace CloudAgent.Api;
 /// <summary>Who may call an endpoint. Each kind of caller has its port and its proof.</summary>
 internal enum Caller
 {
+    /// <summary>Public port, no proof: the files of the web app, which are the same for everybody.</summary>
+    Anyone,
     /// <summary>Public port, signed in.</summary>
     Browser,
     /// <summary>Internal port, with the key of the session in the address.</summary>
@@ -47,6 +49,7 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
 
         var allowed = caller switch
         {
+            Caller.Anyone => true,
             Caller.Browser => context.GetEndpoint() is null || Owner.From(context.User) is not null,
             Caller.Runner => Guid.TryParse(context.GetRouteValue("session") as string, out var session)
                              && HasKey(context, keys.For(session)),

@@ -6,40 +6,47 @@ using System.Text.Json;
 using CloudAgent.Contracts;
 using Npgsql;
 
-namespace CloudAgent.Api.Tests;
+namespace CloudAgent.TestHost;
 
 /// <summary>A session with its browser and its runner, over HTTP like the real ones.</summary>
-internal sealed class TestSession
+public sealed class TestSession
 {
-    private readonly ApiFixture _api;
+    private readonly string _postgres;
     private long _batch;
 
-    private TestSession(ApiFixture api, string user)
+    private TestSession(string postgres, Replica browser, Replica runner, string user)
     {
-        _api = api;
+        _postgres = postgres;
         User = user;
-        Browser = api.Replicas[0].Browser(user);
-        Runner = api.Replicas[1].Internal(Key(Id));
+        Browser = browser.Browser(user);
+        Runner = runner.Internal(Key(Id));
     }
 
     public Guid Id { get; } = Guid.NewGuid();
     public string User { get; }
-    public HttpClient Browser { get; }
-    public HttpClient Runner { get; }
+    public HttpClient Browser { get; private set; }
+    public HttpClient Runner { get; private set; }
     public Guid StartId { get; private set; }
     public Prompt FirstPrompt { get; } = new(Guid.NewGuid(), "Hello");
 
     /// <summary>What the API must derive; written down here a second time, because running pods depend on it.</summary>
     public static string Key(Guid session) => Convert.ToHexStringLower(HMACSHA256.HashData(
-        Encoding.UTF8.GetBytes(ApiFixture.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
+        Encoding.UTF8.GetBytes(Replica.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
 
-    public static async Task<TestSession> CreateAsync(ApiFixture api, bool start = true)
+    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true)
     {
-        var session = new TestSession(api, $"user-{Guid.NewGuid():N}");
+        var session = new TestSession(postgres, browser, runner, $"user-{Guid.NewGuid():N}");
         (await session.Browser.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options)).EnsureSuccessStatusCode();
         if (start)
             await session.StartRunnerAsync();
         return session;
+    }
+
+    /// <summary>Goes on with other replicas.</summary>
+    public void Connect(Replica browser, Replica runner)
+    {
+        Browser = browser.Browser(User);
+        Runner = runner.Internal(Key(Id));
     }
 
     public NewSession New() => new(Id, "claude", FirstPrompt);
@@ -85,7 +92,7 @@ internal sealed class TestSession
     /// <summary>The chat log as it is in the database.</summary>
     public async Task<List<SessionEvent>> LogAsync()
     {
-        await using var connection = new NpgsqlConnection(_api.Postgres);
+        await using var connection = new NpgsqlConnection(_postgres);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             "select seq, time, turn, type, data from events where session = $1 order by seq", connection);
@@ -96,8 +103,8 @@ internal sealed class TestSession
             log.Add(new SessionEvent(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1),
                 reader.IsDBNull(2) ? null : reader.GetInt32(2), reader.GetString(3),
                 JsonDocument.Parse(reader.GetString(4)).RootElement));
-        // Without gaps, always.
-        Assert.Equal(Enumerable.Range(1, log.Count).Select(i => (long)i), log.Select(e => e.Seq));
+        if (!log.Select(e => e.Seq).SequenceEqual(Enumerable.Range(1, log.Count).Select(i => (long)i)))
+            throw new InvalidOperationException("The log has a gap.");
         return log;
     }
 }

@@ -1,0 +1,64 @@
+@page "/s/{Id:guid}"
+@inject Api Api
+@inject Wakeups Wakeups
+@implements IDisposable
+
+<a href="">All sessions</a>
+@if (_feed is { IsGone: true })
+{
+    <p>There is no such session.</p>
+}
+else if (_feed is not null)
+{
+    <p role="status">@(_feed.IsConnected ? _feed.Session?.State : "Connecting…")</p>
+    <main>
+        @foreach (var item in _feed.Log.Items)
+        {
+            <p @key="item.Key" class="@item.Data.Type">@Text(item.Data)</p>
+        }
+    </main>
+    @foreach (var prompt in _feed.Session?.Waiting ?? [])
+    {
+        <p @key="prompt.Id" class="waiting">@prompt.Text</p>
+    }
+    <form @onsubmit="SendAsync">
+        <input aria-label="Message" @bind="_text" />
+        <button>Send</button>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private SessionFeed? _feed;
+    private string _text = "";
+
+    protected override void OnParametersSet()
+    {
+        _feed?.Dispose();
+        _feed = new SessionFeed(Api, Wakeups, Id);
+        _feed.Changed += StateHasChanged;
+        _ = _feed.RunAsync();
+    }
+
+    public void Dispose() => _feed?.Dispose();
+
+    private async Task SendAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_text))
+            return;
+        await Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), _text));
+        _text = "";
+    }
+
+    private static string Text(EventData data) => data switch
+    {
+        TurnStarted started => started.Prompt.Text,
+        AgentText text => text.Text,
+        AgentThought thought => thought.Text,
+        ToolCall call => $"{call.Title}: {call.State}",
+        Asking asking => $"{asking.Text} {asking.State}",
+        TurnEnded ended => $"{ended.Reason} {ended.Detail}",
+        _ => data.Type
+    };
+}

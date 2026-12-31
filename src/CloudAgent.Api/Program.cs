@@ -15,13 +15,20 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(settings.Postgres));
 builder.Services.AddSingleton<SessionKeys>();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<SessionStream>();
 builder.Services.AddSingleton<RunnerStore>();
+builder.Services.AddSingleton<ControllerStore>();
+builder.Services.AddSingleton<SessionNews>();
+builder.Services.AddHostedService(services => services.GetRequiredService<SessionNews>());
+builder.Services.AddHttpClient<RunnerCaller>(http => http.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers();
 
 var app = builder.Build();
 await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
 
+app.UseVersionHeader();
 app.UseMiddleware<AccessCheck>();
 app.MapBrowser();
 app.MapRunner();
 app.MapController();
+app.MapWebApp();
 app.Run();

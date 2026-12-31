@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using CloudAgent.Contracts;
+using CloudAgent.TestHost;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +13,10 @@ namespace CloudAgent.Api.Tests;
 public sealed class AccessTests(ApiFixture api)
 {
     private List<(HttpMethod Method, string Route, Caller? Caller)> Endpoints() =>
-        [.. api.Replicas[0].Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().SelectMany(e =>
+        [.. api.Replicas[0].Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            // Only in development, for files that are missing in the build.
+            .Where(e => e.RoutePattern.RawText != "{**path:file}")
+            .SelectMany(e =>
             e.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods.Select(m =>
                 (new HttpMethod(m), e.RoutePattern.RawText!, e.Metadata.GetMetadata<CallerMetadata>()?.Caller)))];
 
@@ -39,12 +43,12 @@ public sealed class AccessTests(ApiFixture api)
     [Fact]
     public async Task Every_endpoint_is_only_on_its_own_port()
     {
-        var session = await TestSession.CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var replica = api.Replicas[0];
-        foreach (var (method, route, caller) in Endpoints())
+        foreach (var (method, route, caller) in Endpoints().Where(e => e.Caller != Caller.Anyone))
         {
             // With everything a caller could have, only on the wrong port.
-            var key = caller == Caller.Controller ? ApiFixture.ControllerKey : TestSession.Key(session.Id);
+            var key = caller == Caller.Controller ? Replica.ControllerKey : TestSession.Key(session.Id);
             using var client = caller == Caller.Browser ? replica.Internal(key) : replica.Browser(session.User);
             client.DefaultRequestHeaders.Remove(TestLogin.Header);
             client.DefaultRequestHeaders.Add(TestLogin.Header, session.User);
@@ -58,16 +62,16 @@ public sealed class AccessTests(ApiFixture api)
     [Fact]
     public async Task Every_endpoint_refuses_a_caller_without_proof()
     {
-        var session = await TestSession.CreateAsync(api);
-        var other = await TestSession.CreateAsync(api);
-        foreach (var (method, route, caller) in Endpoints())
+        var session = await api.NewSessionAsync();
+        var other = await api.NewSessionAsync();
+        foreach (var (method, route, caller) in Endpoints().Where(e => e.Caller != Caller.Anyone))
         {
             // For internal calls also with the keys of others: another session, or the other kind of caller.
             string?[] wrong = caller switch
             {
                 Caller.Browser => [null],
-                Caller.Runner => [null, "", TestSession.Key(other.Id), ApiFixture.ControllerKey, ApiFixture.MasterKey],
-                _ => [null, "", TestSession.Key(session.Id), ApiFixture.MasterKey]
+                Caller.Runner => [null, "", TestSession.Key(other.Id), Replica.ControllerKey, Replica.MasterKey],
+                _ => [null, "", TestSession.Key(session.Id), Replica.MasterKey]
             };
             foreach (var key in wrong)
             {
@@ -81,7 +85,7 @@ public sealed class AccessTests(ApiFixture api)
     [Fact]
     public async Task No_endpoint_gives_away_a_session_of_somebody_else()
     {
-        var session = await TestSession.CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         await session.SendAsync(TestSession.Event(1, new Question("q1", "?", [], AskingState.Open)));
         var before = (await session.LogAsync()).Count;
@@ -100,10 +104,28 @@ public sealed class AccessTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task The_web_app_is_public_but_not_on_the_internal_port()
+    {
+        using var browser = api.Replicas[0].Browser(null);
+        var page = await browser.GetAsync("/s/some-session");
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("<div id=\"app\">", html);
+        Assert.True(page.Headers.CacheControl!.NoCache);
+        Assert.NotEmpty(page.Headers.GetValues(Routes.VersionHeader));
+
+        // The names in the page have a hash.
+        var script = await browser.GetAsync(System.Text.RegularExpressions.Regex.Match(html, "app\\.\\w+\\.js").Value);
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+
+        using var runner = api.Replicas[0].Internal(null);
+        Assert.Equal(HttpStatusCode.NotFound, (await runner.GetAsync("/")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_controller_gets_the_key_of_a_session_that_is_awake()
     {
-        var session = await TestSession.CreateAsync(api);
-        using var controller = api.Replicas[0].Internal(ApiFixture.ControllerKey);
+        var session = await api.NewSessionAsync();
+        using var controller = api.Replicas[0].Internal(Replica.ControllerKey);
 
         var answer = await controller.PostAsJsonAsync(Routes.Controller, new ControllerReport([]), ContractJson.Options);
         var plan = await answer.Content.ReadFromJsonAsync<ControllerPlan>(ContractJson.Options);

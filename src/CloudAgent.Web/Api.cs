@@ -1,0 +1,63 @@
+using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using CloudAgent.Contracts;
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
+
+namespace CloudAgent.Web;
+
+/// <summary>The calls of the browser.</summary>
+public sealed class Api(HttpClient http, AppVersion version)
+{
+    /// <summary>The API sends a sign of life every 15 seconds.</summary>
+    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(35);
+
+    public async Task<IReadOnlyList<SessionInfo>> SessionsAsync(CancellationToken ct = default)
+    {
+        using var response = await SendAsync(HttpMethod.Get, Routes.Sessions, null, ct);
+        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SessionList>(ContractJson.Options, ct))!.Sessions;
+    }
+
+    public async Task CreateAsync(NewSession session)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.Sessions, session);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task SendPromptAsync(Guid session, Prompt prompt)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Prompts, session), prompt);
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>Everything after <paramref name="after"/>, and then what is new, until the connection ends.</summary>
+    public async IAsyncEnumerable<StreamPart> FollowAsync(
+        Guid session, long after, [EnumeratorCancellation] CancellationToken ct)
+    {
+        using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        silence.CancelAfter(Silence);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Routes.For(Routes.Stream, session)}?after={after}");
+        request.SetBrowserResponseStreamingEnabled(true);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, silence.Token);
+        version.Compare(response);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(silence.Token);
+        await foreach (var item in SseParser.Create(stream).EnumerateAsync(silence.Token))
+        {
+            silence.CancelAfter(Silence);
+            yield return JsonSerializer.Deserialize<StreamPart>(item.Data, ContractJson.Options)!;
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string address, object? content, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(method, address);
+        if (content is not null)
+            request.Content = JsonContent.Create(content, content.GetType(), options: ContractJson.Options);
+        var response = await http.SendAsync(request, ct);
+        version.Compare(response);
+        return response;
+    }
+}

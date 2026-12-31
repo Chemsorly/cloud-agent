@@ -1,7 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using CloudAgent.Contracts;
-using static CloudAgent.Api.Tests.TestSession;
+using CloudAgent.TestHost;
+using static CloudAgent.TestHost.TestSession;
 
 namespace CloudAgent.Api.Tests;
 
@@ -11,7 +12,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task The_same_batch_at_the_same_time_on_two_replicas_is_stored_once_and_in_order()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         using var other = api.Replicas[0].Internal(Key(session.Id));
 
@@ -29,7 +30,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task Entries_of_runner_and_browser_at_the_same_time_leave_no_gap()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         await session.SendAsync([.. Enumerable.Range(0, 20).Select(i => Event(1, new Question($"q{i}", "?", [], AskingState.Open)))]);
 
@@ -50,7 +51,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task A_late_copy_of_an_old_batch_changes_nothing()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         var old = session.Batch() with { Draft = [new Entry(1, "text", new AgentText("m1", "Hel").ToJson())] };
         await session.SendAsync(old);
@@ -66,7 +67,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task Data_of_an_agent_is_kept_as_it_came()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var json = """{"id":"c1","future":{"b":1,"a":1.10},"output":"zero \u0000, emoji \ud83d\ude00"}""";
         await session.SendAsync(new RunnerEvent(DateTimeOffset.UtcNow, null, "hologram", JsonDocument.Parse(json).RootElement));
 
@@ -78,7 +79,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task A_new_start_closes_the_open_turn_with_its_running_calls()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         ToolCall Call(string id, ToolState state, string? output = null) => new(id, ToolKind.Command, "Bash", id, state, Output: output);
         await session.BeginTurnAsync();
         await session.SendAsync(
@@ -98,7 +99,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task A_runner_that_was_replaced_can_not_write()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
         var old = session.Batch(Event(null, new AgentText("m1", "late")));
         await session.StartRunnerAsync();
 
@@ -109,7 +110,7 @@ public sealed class ChatLogTests(ApiFixture api)
     [Fact]
     public async Task What_an_agent_says_about_its_login_is_not_in_the_chat()
     {
-        var session = await CreateAsync(api);
+        var session = await api.NewSessionAsync();
 
         await session.SendAsync(Event(null, new Account(LoginState.Valid)), Event(null, new SessionChanged("Typo", "haiku", "high")));
 

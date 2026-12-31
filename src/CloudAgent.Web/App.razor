@@ -1,1 +1,18 @@
-<h1>Cloud Agent</h1>
+@inject AppVersion Version
+@implements IDisposable
+
+@if (Version.IsOutdated)
+{
+    <p role="status">There is a new version. <button onclick="location.reload()">Reload</button></p>
+}
+<Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+    <Found Context="page">
+        <RouteView RouteData="page" />
+    </Found>
+</Router>
+
+@code {
+    protected override void OnInitialized() => Version.Changed += StateHasChanged;
+
+    public void Dispose() => Version.Changed -= StateHasChanged;
+}
