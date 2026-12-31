@@ -62,7 +62,7 @@ public sealed class ContractTests
     public void An_unknown_type_is_passed_on_unchanged()
     {
         var json = JsonDocument.Parse("""
-            { "number": 1, "time": "2026-12-30T20:59:20+00:00", "turn": 1, "type": "hologram", "data": { "depth": 3 } }
+            { "time": "2026-12-30T20:59:20+00:00", "turn": 1, "type": "hologram", "data": { "depth": 3 } }
             """).RootElement;
 
         var entry = json.Deserialize<RunnerEvent>(Options)!;

@@ -26,7 +26,10 @@ public static partial class Routes
 
     /// <summary>POST: <see cref="Contracts.RunnerStart"/>, answered with <see cref="RunnerSession"/>.</summary>
     public const string RunnerStart = "/runner/{session}/start";
-    /// <summary>POST: <see cref="RunnerBatch"/>. 409 when another start of the runner has taken over.</summary>
+    /// <summary>
+    /// POST: <see cref="RunnerBatch"/>, answered with <see cref="BatchResult"/>. 409 when another start of the runner has taken
+    /// over.
+    /// </summary>
     public const string RunnerBatches = "/runner/{session}/batches";
     /// <summary>GET: <see cref="Inbox"/>.</summary>
     public const string RunnerInbox = "/runner/{session}/inbox";

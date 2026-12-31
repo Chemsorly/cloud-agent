@@ -28,4 +28,4 @@ With the .NET 11 SDK:
 dotnet test CloudAgent.slnx
 ```
 
-The tests need no login. They use a small scripted agent, `tests/CloudAgent.FakeAgent`.
+The tests need Docker, for a Postgres of their own, but no login. They use a small scripted agent, `tests/CloudAgent.FakeAgent`.

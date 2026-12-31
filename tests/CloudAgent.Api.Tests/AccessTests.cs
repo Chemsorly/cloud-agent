@@ -1,0 +1,115 @@
+using System.Net;
+using System.Net.Http.Json;
+using CloudAgent.Contracts;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CloudAgent.Api.Tests;
+
+/// <summary>These go through all endpoints there are, so a new one is covered without a new test.</summary>
+[Collection(nameof(ApiFixture))]
+public sealed class AccessTests(ApiFixture api)
+{
+    private List<(HttpMethod Method, string Route, Caller? Caller)> Endpoints() =>
+        [.. api.Replicas[0].Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().SelectMany(e =>
+            e.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods.Select(m =>
+                (new HttpMethod(m), e.RoutePattern.RawText!, e.Metadata.GetMetadata<CallerMetadata>()?.Caller)))];
+
+    private static async Task<HttpResponseMessage> CallAsync(HttpClient client, HttpMethod method, string route, Guid session)
+    {
+        var address = route.Replace("{session}", $"{session}").Replace("{prompt}", $"{Guid.NewGuid()}");
+        Assert.DoesNotContain('{', address);
+        // One body that is complete enough for every call.
+        var content = JsonContent.Create(new
+        {
+            id = Guid.NewGuid(), agent = "claude", text = "Hello", prompt = new { id = Guid.NewGuid(), text = "Hello" },
+            askingId = "q1", model = "haiku", startId = Guid.NewGuid(), version = "1", number = 1,
+            events = Array.Empty<object>(), draft = Array.Empty<object>(), sessions = Array.Empty<object>()
+        });
+        return await client.SendAsync(new HttpRequestMessage(method, address)
+        {
+            Content = method == HttpMethod.Get || method == HttpMethod.Delete ? null : content
+        });
+    }
+
+    [Fact]
+    public void Every_endpoint_says_who_may_call_it() => Assert.All(Endpoints(), e => Assert.NotNull(e.Caller));
+
+    [Fact]
+    public async Task Every_endpoint_is_only_on_its_own_port()
+    {
+        var session = await TestSession.CreateAsync(api);
+        var replica = api.Replicas[0];
+        foreach (var (method, route, caller) in Endpoints())
+        {
+            // With everything a caller could have, only on the wrong port.
+            var key = caller == Caller.Controller ? ApiFixture.ControllerKey : TestSession.Key(session.Id);
+            using var client = caller == Caller.Browser ? replica.Internal(key) : replica.Browser(session.User);
+            client.DefaultRequestHeaders.Remove(TestLogin.Header);
+            client.DefaultRequestHeaders.Add(TestLogin.Header, session.User);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", key);
+            client.DefaultRequestHeaders.Host = $"localhost:{(caller == Caller.Browser ? replica.PublicPort : replica.InternalPort)}";
+
+            Assert.Equal((route, HttpStatusCode.NotFound), (route, (await CallAsync(client, method, route, session.Id)).StatusCode));
+        }
+    }
+
+    [Fact]
+    public async Task Every_endpoint_refuses_a_caller_without_proof()
+    {
+        var session = await TestSession.CreateAsync(api);
+        var other = await TestSession.CreateAsync(api);
+        foreach (var (method, route, caller) in Endpoints())
+        {
+            // For internal calls also with the keys of others: another session, or the other kind of caller.
+            string?[] wrong = caller switch
+            {
+                Caller.Browser => [null],
+                Caller.Runner => [null, "", TestSession.Key(other.Id), ApiFixture.ControllerKey, ApiFixture.MasterKey],
+                _ => [null, "", TestSession.Key(session.Id), ApiFixture.MasterKey]
+            };
+            foreach (var key in wrong)
+            {
+                using var client = caller == Caller.Browser ? api.Replicas[0].Browser(null) : api.Replicas[0].Internal(key);
+                Assert.Equal((route, HttpStatusCode.Unauthorized),
+                    (route, (await CallAsync(client, method, route, session.Id)).StatusCode));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task No_endpoint_gives_away_a_session_of_somebody_else()
+    {
+        var session = await TestSession.CreateAsync(api);
+        await session.BeginTurnAsync();
+        await session.SendAsync(TestSession.Event(1, new Question("q1", "?", [], AskingState.Open)));
+        var before = (await session.LogAsync()).Count;
+        using var stranger = api.Replicas[0].Browser("stranger");
+
+        foreach (var (method, route, _) in Endpoints().Where(e => e.Caller == Caller.Browser && e.Route.Contains("{session}")))
+            Assert.Equal((route, HttpStatusCode.NotFound),
+                (route, (await CallAsync(stranger, method, route, session.Id)).StatusCode));
+
+        Assert.DoesNotContain($"{session.Id}", await stranger.GetStringAsync(Routes.Sessions));
+        var taken = await stranger.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options);
+        Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
+        Assert.DoesNotContain("claude", await taken.Content.ReadAsStringAsync());
+        Assert.Equal(before, (await session.LogAsync()).Count);
+        Assert.Empty(await session.InboxAsync());
+    }
+
+    [Fact]
+    public async Task The_controller_gets_the_key_of_a_session_that_is_awake()
+    {
+        var session = await TestSession.CreateAsync(api);
+        using var controller = api.Replicas[0].Internal(ApiFixture.ControllerKey);
+
+        var answer = await controller.PostAsJsonAsync(Routes.Controller, new ControllerReport([]), ContractJson.Options);
+        var plan = await answer.Content.ReadFromJsonAsync<ControllerPlan>(ContractJson.Options);
+
+        var wanted = Assert.Single(plan!.Sessions, s => s.SessionId == session.Id);
+        Assert.Equal((WantedState.Awake, "claude", TestSession.Key(session.Id)), (wanted.State, wanted.Agent, wanted.RunnerKey));
+        Assert.Equal(4096, wanted.Machine.MemoryLimitMi);
+    }
+}
