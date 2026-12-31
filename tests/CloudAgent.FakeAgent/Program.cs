@@ -141,6 +141,10 @@ async Task PromptAsync(JsonNode message, string what)
                 await Task.Delay(int.Parse(numbers[2]));
             }
             break;
+        case "quiet":
+            // Works for some time without a word.
+            await Task.Delay(int.Parse(((string)message["params"]!["prompt"]![0]!["text"]!).Split(' ')[1]));
+            break;
         case "stubborn":
             Update("""{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Never ends","kind":"execute","status":"pending"}""");
             await Task.Delay(Timeout.Infinite);

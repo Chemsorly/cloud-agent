@@ -46,6 +46,8 @@ public sealed class Browsers : IAsyncDisposable
             options.ExtraHTTPHeaders = [new(TestLogin.Header, user)];
         var context = await _browsers[browser].NewContextAsync(options);
         context.SetDefaultTimeout(15_000);
+        // Many things run beside each other, and the first start of the app takes a while.
+        Assertions.SetDefaultExpectTimeout(15_000);
         var page = await context.NewPageAsync();
         await page.GotoAsync(address);
         return page;

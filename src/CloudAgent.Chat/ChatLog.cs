@@ -34,7 +34,7 @@ public sealed class ChatLog
                 continue; // From a newer version. After a reload the app knows it.
             if (data is Usage usage)
                 Usage = usage;
-            if (KeyOf(data) is not { } key)
+            if (KeyOf(data, entry.Turn) is not { } key)
                 continue;
             if (_places.TryGetValue(key, out var place))
             {
@@ -53,7 +53,7 @@ public sealed class ChatLog
                 continue;
             if (data is Usage usage)
                 Usage = usage;
-            if (KeyOf(data) is not { } key)
+            if (KeyOf(data, entry.Turn) is not { } key)
                 continue;
             // A running step has its place in the log already, and the draft only knows it better.
             if (_places.TryGetValue(key, out var place))
@@ -65,14 +65,15 @@ public sealed class ChatLog
     }
 
     /// <returns>Null for what isn't part of the conversation.</returns>
-    private string? KeyOf(EventData data) => data switch
+    private string? KeyOf(EventData data, int? turn) => data switch
     {
         AgentText text => $"text {text.Id}",
         AgentThought thought => $"text {thought.Id}",
         ToolCall call => $"tool {call.Id}",
         Asking asking => $"asking {asking.Id}",
         TurnStarted started => $"prompt {started.Prompt.Id}",
-        TurnEnded or OtherMessage => $"entry {LastSeq}",
+        TurnEnded => $"end {turn}",
+        OtherMessage => $"entry {LastSeq}",
         _ => null
     };
 }

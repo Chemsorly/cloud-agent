@@ -14,8 +14,9 @@ public sealed class TestSession
     private readonly string _postgres;
     private long _batch;
 
-    private TestSession(string postgres, Replica browser, Replica runner, string user)
+    private TestSession(string postgres, Replica browser, Replica runner, string user, string prompt)
     {
+        FirstPrompt = new Prompt(Guid.NewGuid(), prompt);
         _postgres = postgres;
         User = user;
         Browser = browser.Browser(user);
@@ -27,15 +28,15 @@ public sealed class TestSession
     public HttpClient Browser { get; private set; }
     public HttpClient Runner { get; private set; }
     public Guid StartId { get; private set; }
-    public Prompt FirstPrompt { get; } = new(Guid.NewGuid(), "Hello");
+    public Prompt FirstPrompt { get; }
 
     /// <summary>What the API must derive; written down here a second time, because running pods depend on it.</summary>
     public static string Key(Guid session) => Convert.ToHexStringLower(HMACSHA256.HashData(
         Encoding.UTF8.GetBytes(Replica.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
 
-    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true)
+    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello")
     {
-        var session = new TestSession(postgres, browser, runner, $"user-{Guid.NewGuid():N}");
+        var session = new TestSession(postgres, browser, runner, $"user-{Guid.NewGuid():N}", prompt);
         (await session.Browser.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options)).EnsureSuccessStatusCode();
         if (start)
             await session.StartRunnerAsync();

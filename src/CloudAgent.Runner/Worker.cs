@@ -80,7 +80,8 @@ internal sealed class Worker(
         {
             chat.EndTurn(TurnEnd.Interrupted);
             using var patience = new CancellationTokenSource(Farewell);
-            await sender.FlushAsync(patience.Token);
+            // The API refuses when it has put the session to sleep. It then knows all it needs.
+            await Task.WhenAny(sender.FlushAsync(patience.Token), sent);
             throw;
         }
         finally

@@ -6,15 +6,17 @@ namespace CloudAgent.TestHost;
 /// <summary>Stands in for the service in a cluster: one address, and each connection goes to the next replica that is there.</summary>
 public sealed class Balancer : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _end = new();
     private readonly Func<IReadOnlyList<int>> _ports;
     private int _next;
 
     /// <param name="ports">Of the replicas, asked again for every connection.</param>
-    public Balancer(Func<IReadOnlyList<int>> ports)
+    /// <param name="port">Null for a free one, that only this machine can use.</param>
+    public Balancer(Func<IReadOnlyList<int>> ports, int? port = null)
     {
         _ports = ports;
+        _listener = new TcpListener(port is null ? IPAddress.Loopback : IPAddress.Any, port ?? 0);
         _listener.Start();
         _ = AcceptAsync();
     }

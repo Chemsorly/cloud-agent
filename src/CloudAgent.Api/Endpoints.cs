@@ -49,7 +49,10 @@ internal static class Endpoints
         var runner = app.MapGroup("").WithMetadata(new CallerMetadata(Caller.Runner));
 
         runner.MapPost(Routes.RunnerStart, async (Guid session, RunnerStart start, RunnerStore store, CancellationToken ct) =>
-            await store.StartAsync(session, start, ct) is { } started ? Results.Ok(started) : Results.NotFound());
+        {
+            var (outcome, started) = await store.StartAsync(session, start, ct);
+            return outcome == Outcome.Done ? Results.Ok(started) : Answer(outcome);
+        });
 
         runner.MapPost(Routes.RunnerBatches, async (Guid session, RunnerBatch batch, RunnerStore store, CancellationToken ct) =>
         {

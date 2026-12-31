@@ -38,9 +38,16 @@ public sealed class ChatLogTests
     public void What_was_there_already_is_not_added_again()
     {
         _log.Add([Event(1, new AgentText("m1", "a")), Event(2, new TurnEnded(TurnEnd.Done))], null);
-        _log.Add([Event(1, new AgentText("m1", "a")), Event(2, new TurnEnded(TurnEnd.Done)), Event(3, new TurnEnded(TurnEnd.Done))], null);
+        _log.Add([Event(1, new AgentText("m1", "a")), Event(2, new TurnEnded(TurnEnd.Done)), Event(3, new AgentText("m2", "b"))], null);
 
         Assert.Equal((3, 3), (_log.Items.Count, _log.LastSeq));
+    }
+
+    [Fact]
+    public void A_reason_that_became_known_later_replaces_the_end_of_the_turn()
+    {
+        _log.Add([Event(1, new TurnEnded(TurnEnd.Interrupted)), Event(2, new TurnEnded(TurnEnd.OutOfMemory))], null);
+        Assert.Equal(new TurnEnded(TurnEnd.OutOfMemory), Assert.Single(_log.Items).Data);
     }
 
     [Fact]

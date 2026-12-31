@@ -31,13 +31,18 @@ internal sealed class LockedSession : IAsyncDisposable
         OpenAskings = [.. row.Get<string[]>("open_askings")!];
         RunnerStart = row.Get<Guid?>("runner_start");
         RunnerBatch = row.Get<long>("runner_batch");
+        RunnerUrl = row.Get<string>("runner_url");
+        PodState = Enum.Parse<PodState>(row.Get<string>("pod_state")!);
+        PodProblem = row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null;
+        PodDetail = row.Get<string>("pod_detail");
+        MemoryOutAt = row.Get<DateTimeOffset?>("memory_out_at");
     }
 
     public NpgsqlConnection Connection { get; }
     public Guid Id { get; }
     public string Owner { get; }
     public string Agent { get; }
-    public Machine Machine { get; }
+    public Machine Machine { get; set; }
     public string? Name { get; set; }
     public string? Model { get; set; }
     public string? Effort { get; set; }
@@ -48,6 +53,11 @@ internal sealed class LockedSession : IAsyncDisposable
     public List<string> OpenAskings { get; }
     public Guid? RunnerStart { get; set; }
     public long RunnerBatch { get; set; }
+    public string? RunnerUrl { get; set; }
+    public PodState PodState { get; set; }
+    public PodProblem? PodProblem { get; set; }
+    public string? PodDetail { get; set; }
+    public DateTimeOffset? MemoryOutAt { get; set; }
 
     /// <summary>Moves the last activity to now.</summary>
     public bool Active { get; set; }
@@ -100,12 +110,13 @@ internal sealed class LockedSession : IAsyncDisposable
             """
             update sessions set name = $2, model = $3, effort = $4, awake = $5, last_seq = $6, last_turn = $7, open_turn = $8,
                 open_askings = $9, runner_start = $10, runner_batch = $11,
-                last_activity = case when $12 then now() else last_activity end
+                last_activity = case when $12 then now() else last_activity end, machine = $13::json, runner_url = $14,
+                pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18
             where id = $1
             """,
             [
                 Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
-                Active
+                Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt
             ], ct);
 
         // Only says "look". Postgres sends it when the change is visible to others.
