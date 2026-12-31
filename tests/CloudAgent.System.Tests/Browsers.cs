@@ -8,8 +8,8 @@ namespace CloudAgent.System.Tests;
 /// <summary>Real browsers in a container of their own, so nothing has to be installed.</summary>
 public sealed class Browsers : IAsyncDisposable
 {
-    /// <summary>Has to be the version of the package.</summary>
-    private const string Version = "1.66.1";
+    /// <summary>The browsers have to fit the package.</summary>
+    private static readonly string Version = typeof(Playwright).Assembly.GetName().Version!.ToString(3);
 
     private readonly IContainer _container = new ContainerBuilder($"mcr.microsoft.com/playwright:v{Version}-noble")
         .WithCommand("npx", "-y", $"playwright@{Version}", "run-server", "--port", "3000", "--host", "0.0.0.0")
