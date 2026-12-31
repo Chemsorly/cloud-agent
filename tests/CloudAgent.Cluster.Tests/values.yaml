@@ -1,5 +1,5 @@
-image: { registry: cloud-agent.local, tag: test, pullPolicy: Never }
-agents: { claude: { image: "cloud-agent.local/cloud-agent-session-fake:test" } }
+image: { repository: cloud-agent.local/cloud-agent, tag: test, pullPolicy: Never }
+agents: { claude: { image: "cloud-agent.local/cloud-agent:cloud-agent-session-fake-test" } }
 database: { host: postgres, name: postgres, existingSecret: database }
 keys: { existingSecret: keys }
 # Nobody signs in here: the tests of the login are in CloudAgent.System.Tests.

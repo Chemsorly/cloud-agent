@@ -16,8 +16,8 @@ public sealed class Cluster
     private const string HelmImage = "alpine/helm:4.3.3";
     private static readonly string[] Images =
     [
-        "cloud-agent.local/cloud-agent-api:test", "cloud-agent.local/cloud-agent-controller:test",
-        "cloud-agent.local/cloud-agent-session-fake:test"
+        "cloud-agent.local/cloud-agent:cloud-agent-api-test", "cloud-agent.local/cloud-agent:cloud-agent-controller-test",
+        "cloud-agent.local/cloud-agent:cloud-agent-session-fake-test"
     ];
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
     private static readonly Lazy<Task<Cluster>> Lazy = new(StartAsync);

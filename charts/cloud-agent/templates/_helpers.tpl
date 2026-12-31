@@ -11,7 +11,7 @@ helm.sh/chart: {{ .root.Chart.Name }}-{{ .root.Chart.Version }}
 {{- end }}
 
 {{- define "cloud-agent.image" -}}
-{{ .root.Values.image.registry }}/{{ .name }}:{{ .root.Values.image.tag }}
+{{ .root.Values.image.repository }}:{{ .name }}-{{ .root.Values.image.tag }}
 {{- end }}
 
 {{- define "cloud-agent.podSecurity" -}}
