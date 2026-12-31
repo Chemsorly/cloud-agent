@@ -120,6 +120,10 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
                 session.Effort = change.Effort ?? session.Effort;
                 break;
 
+            case DriveUsed drive:
+                await session.Connection.ExecuteAsync("update sessions set drive_used = $2 where id = $1", [session.Id, drive.Percent], ct);
+                return true;
+
             case Account account:
                 // What a new pod doesn't know yet must not wipe what another one has found out.
                 await session.Connection.ExecuteAsync(

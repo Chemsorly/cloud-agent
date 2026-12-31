@@ -1,0 +1,205 @@
+@inject Api Api
+
+<aside class="files" aria-label="Files">
+    <div class="fh">
+        @if (File is not null)
+        {
+            <a class="icon" href="@Address(ParentOf(File))" title="Back to the folder" aria-label="Back to the folder"><Icon Name="back" /></a>
+        }
+        <h2>@(File is null ? "Files" : NameOf(File))</h2>
+        @if (IsAwake)
+        {
+            <button type="button" class="icon" title="Load again" aria-label="Load again" @onclick="LoadAsync"><Icon Name="again" /></button>
+            <a class="icon" href="@(File is null ? Api.ArchiveAddress(Of.Id, Folder) : Api.FileAddress(Of.Id, File, isDownload: true))" download
+               title="@(File is null ? "Download this folder" : "Download")" aria-label="@(File is null ? "Download this folder" : "Download")"><Icon Name="down" /></a>
+        }
+        <a class="icon" href="s/@Of.Id" title="Close" aria-label="Close files"><Icon Name="close" /></a>
+    </div>
+    @if (Of.State is SessionState.Asleep)
+    {
+        <div class="empty">
+            <p>The session is asleep. Its files can be shown once it is awake, that takes about 20 seconds.</p>
+            <button type="button" class="btn primary" @onclick="WakeAsync">Wake up and show files</button>
+        </div>
+    }
+    else if (!IsAwake)
+    {
+        <div class="empty"><p role="status">@(Of.State == SessionState.CantStart ? Of.ProblemTitle() : "The session is waking up…")</p></div>
+    }
+    else if (_problem is not null)
+    {
+        <div class="empty">
+            <p role="status">@_problem</p>
+            <button type="button" class="btn" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
+    else if (File is not null)
+    {
+        <div class="shown">
+            @if (Images.TypeOf(File) is not null)
+            {
+                <img src="@Api.FileAddress(Of.Id, File, isDownload: false)" alt="@NameOf(File)" />
+            }
+            else if (_text is { } text)
+            {
+                @if (text.IsCut)
+                {
+                    <p class="muted">Only the beginning is shown. Download the file to see all of it.</p>
+                }
+                @if (text.Content is null)
+                {
+                    <p class="muted">This is not a text. Download it to open it.</p>
+                }
+                else if (Path.GetExtension(File).ToLowerInvariant() is ".md" or ".markdown")
+                {
+                    <MarkdownText Text="@text.Content" />
+                }
+                else
+                {
+                    <CodeText Text="@text.Content" Language="@Path.GetExtension(File).TrimStart('.')" />
+                }
+            }
+        </div>
+    }
+    else if (_folder is not null)
+    {
+        @if (Folder.Length > 0)
+        {
+            <nav class="path" aria-label="Folder">
+                <a href="@Address("")">Workspace</a>
+                @{ var parts = Folder.Split('/'); }
+                @for (var i = 0; i < parts.Length; i++)
+                {
+                    <span>/</span>
+                    <a href="@Address(string.Join('/', parts[..(i + 1)]))">@parts[i]</a>
+                }
+            </nav>
+        }
+        <ul class="fl">
+            @foreach (var item in _folder.Items)
+            {
+                var path = Folder.Length > 0 ? $"{Folder}/{item.Name}" : item.Name;
+                <li @key="path">
+                    <a href="@(item.IsFolder ? Address(path) : Address(Folder, path))"><Icon Name="@(item.IsFolder ? "folder" : "file")" /><span>@item.Name</span><small class="num">@(item.IsFolder ? null : Bytes(item.Size))</small></a>
+                </li>
+            }
+        </ul>
+        @if (_folder.Items.Count == 0)
+        {
+            <p class="empty muted">This folder is empty.</p>
+        }
+        @if (_folder.Cut == true)
+        {
+            <p class="muted cut">There are more, only the first @_folder.Items.Count are shown.</p>
+        }
+        @if (_folder.Drive is { } drive)
+        {
+            <div class="disk">
+                <span class="num">@Bytes(drive.Used) of @Bytes(drive.Size) used</span>
+                <progress max="100" value="@(100 * drive.Used / Math.Max(1, drive.Size))" aria-label="Drive"></progress>
+            </div>
+        }
+    }
+</aside>
+
+@code {
+    private const int MostText = 300_000;
+    private const string Unreachable = "The session can't be reached right now.";
+
+    private sealed record Shown(string? Content, bool IsCut);
+
+    [Parameter, EditorRequired] public required SessionInfo Of { get; set; }
+
+    /// <summary>Relative to the workspace, which is empty.</summary>
+    [Parameter] public string Folder { get; set; } = "";
+
+    /// <summary>The file to show, or null for the folder.</summary>
+    [Parameter] public string? File { get; set; }
+
+    private Folder? _folder;
+    private Shown? _text;
+    private string? _problem;
+    private object? _loaded;
+
+    private bool IsAwake => Of.State is SessionState.Ready or SessionState.Working or SessionState.WaitingForYou;
+
+    protected override Task OnParametersSetAsync()
+    {
+        // Also at the end of a turn: that is when there are new files.
+        var wanted = (Of.Id, Folder, File, IsAwake, Of.State == SessionState.Working);
+        if (wanted.Equals(_loaded))
+            return Task.CompletedTask;
+        if (_loaded is ValueTuple<Guid, string, string?, bool, bool> before && (before.Item1, before.Item2, before.Item3) != (Of.Id, Folder, File))
+            (_folder, _text) = (null, null);
+        _loaded = wanted;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var wanted = (Of.Id, Folder, File);
+        // Just after waking up, a session is there a moment before it can be reached.
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            if (!IsAwake || wanted != (Of.Id, Folder, File) || await TryLoadAsync())
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+        if (wanted == (Of.Id, Folder, File))
+            _problem = Unreachable;
+    }
+
+    /// <returns>False when the session can't be reached.</returns>
+    private async Task<bool> TryLoadAsync()
+    {
+        var (session, folder, file) = (Of.Id, Folder, File);
+        HttpStatusCode status;
+        Folder? items = null;
+        Shown? text = null;
+        try
+        {
+            if (file is null)
+                (status, items) = await Api.ReadFolderAsync(session, folder);
+            else if (Images.TypeOf(file) is not null)
+                status = HttpStatusCode.OK;
+            else
+            {
+                (status, var bytes) = await Api.ReadFileAsync(session, file, MostText);
+                text = bytes is null ? null : new Shown(bytes.Contains((byte)0) ? null : Encoding.UTF8.GetString(bytes), bytes.Length == MostText);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            status = HttpStatusCode.ServiceUnavailable;
+        }
+        if ((session, folder, file) != (Of.Id, Folder, File))
+            return true;
+        if (status is not (HttpStatusCode.OK or HttpStatusCode.NotFound))
+            return false;
+        (_folder, _text) = (items, text);
+        _problem = status == HttpStatusCode.OK ? null : "This is not there any more, or it leads out of the workspace.";
+        return true;
+    }
+
+    private async Task WakeAsync()
+    {
+        try
+        {
+            await Api.WakeAsync(Of.Id);
+        }
+        catch (HttpRequestException)
+        {
+            _problem = Unreachable;
+        }
+    }
+
+    /// <summary>Everything has an address, so "back" works as on any page.</summary>
+    private string Address(string folder, string? file = null) =>
+        $"s/{Of.Id}?files=/{Uri.EscapeDataString(folder)}{(file is null ? "" : $"&file={Uri.EscapeDataString(file)}")}";
+
+    private static string NameOf(string path) => path.Split('/')[^1];
+
+    private static string ParentOf(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
+
+    private static string Bytes(long bytes) => SessionWords.Bytes(bytes);
+}

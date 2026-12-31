@@ -21,9 +21,14 @@ else if (_feed.Session is not { } session)
 else
 {
     <PageTitle>@(session.Name ?? "New session")</PageTitle>
+    <div class="both @(Files is null ? null : File is null ? "with-list" : "with-file")">
+    <div class="talk">
     <Header Title="@(session.Name ?? "New session")">
         <Below><SessionStatus Of="session" IsLost="_feed.IsLost" /></Below>
-        <ChildContent><SessionMenu Items="_menu" /></ChildContent>
+        <ChildContent>
+            <a class="icon" href="@(Files is null ? $"s/{Id}?files=/" : $"s/{Id}")" title="Files" aria-label="Files" aria-current="@(Files is null ? null : "true")"><Icon Name="folder" /></a>
+            <SessionMenu Items="_menu" />
+        </ChildContent>
     </Header>
     <div class="scroll">
         <ChatView @key="Id" Log="_feed.Log" OnOlder="_feed.LoadOlderAsync" OnAnswer="AnswerAsync" New="_new"
@@ -48,6 +53,13 @@ else
                     </Actions>
                 </Note>
             }
+            @if (session.DriveUsed >= 90)
+            {
+                <Note Kind="warn" Title="@($"The drive is {session.DriveUsed} % full")"
+                      Text="When it is full, the agent can't save anything any more. Make it larger, or let the agent clean up.">
+                    <Actions><button type="button" class="btn" @onclick="OpenMachine">Make it larger</button></Actions>
+                </Note>
+            }
         </ChatView>
     </div>
     <div class="write">
@@ -55,11 +67,17 @@ else
         {
             <Note Kind="bad" Title="@_problem" />
         }
-        <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default"
+        <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default" Files="_files"
                   Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")">
             <ModelPicks Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent)" Value="session.Model"
                         ValueChanged="m => TryAsync(() => Api.ChooseModelAsync(Id, m!))" />
         </Composer>
+    </div>
+    </div>
+    @if (Files is not null)
+    {
+        <FilesPanel Of="session" Folder="@Files.Trim('/')" File="@File" />
+    }
     </div>
     @if (_name is not null)
     {
@@ -90,11 +108,18 @@ else
 
     [Parameter] public Guid Id { get; set; }
 
+    /// <summary>The folder that is shown beside the chat. Null: the files are closed.</summary>
+    [SupplyParameterFromQuery] public string? Files { get; set; }
+
+    /// <summary>The file that is shown instead of the folder.</summary>
+    [SupplyParameterFromQuery] public string? File { get; set; }
+
     private SessionFeed _feed = null!;
     private EventCallback _stop;
     private string? _text;
     private string? _problem;
-    private (string? Text, Guid Id) _prompt;
+    private Attachments _files = new();
+    private (string? Text, IReadOnlyList<AttachedFile>? Files, Guid Id) _prompt;
     private IReadOnlyList<SessionMenu.Item> _menu = [];
 
     // The dialogs. Null or false: not open.
@@ -119,7 +144,7 @@ else
             new("Machine", "CPU, memory, drive, processor", on.Create(this, OpenMachine)),
             new("Export chat", "The whole conversation as Markdown", on.Create(this, ExportAsync), BeginsGroup: true),
             new("Export summary", "The agent writes a handover for another agent. Wakes the session", on.Create(this, () =>
-                TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), Summary.Prompt))))),
+                SendAsync(new Prompt(Guid.NewGuid(), Summary.Prompt)))),
             new("Delete", "Removes the chat and its files", on.Create(this, () => _isDeleting = true), BeginsGroup: true, IsDanger: true)
         ];
         Wakeups.Hidden += OnHidden;
@@ -132,7 +157,7 @@ else
             return;
         _feed?.Dispose();
         (_isOpen, _new, _left, _problem, _text) = (false, null, null, null, null);
-        (_name, _machine, _isDeleting) = (null, null, false);
+        (_name, _machine, _isDeleting, _files) = (null, null, false, new Attachments());
         var feed = _feed = new SessionFeed(Api, Wakeups, Id);
         feed.Changed += () => OnNews(feed);
         _ = feed.RunAsync();
@@ -193,13 +218,22 @@ else
     private async Task SendAsync()
     {
         // The same id for every try, so a message whose answer got lost isn't sent twice.
-        if (_prompt.Text != _text)
-            _prompt = (_text, Guid.NewGuid());
-        if (!await TryAsync(() => Api.SendPromptAsync(Id, new Prompt(_prompt.Id, _text!)), "Not sent. Your text is still here, try again."))
+        if (_prompt.Text != _text || _prompt.Files != _files.Files)
+            _prompt = (_text, _files.Files, Guid.NewGuid());
+        if (!await SendAsync(new Prompt(_prompt.Id, _text ?? "", _files.Files)))
             return;
         _prompt = default;
         _new = null;
+        _files.Clear();
         await KeepAsync(null);
+    }
+
+    private async Task<bool> SendAsync(Prompt prompt)
+    {
+        string? refused = null;
+        var isSent = await TryAsync(async () => refused = await Api.SendPromptAsync(Id, prompt), "Not sent. Your text is still here, try again.");
+        _problem = refused ?? _problem;
+        return isSent && refused is null;
     }
 
     private RenderFragment<TurnEnded> Continue => end =>
@@ -271,7 +305,7 @@ else
     private static bool CanContinue(SessionInfo session) =>
         session.State is SessionState.Ready or SessionState.Asleep && session.Waiting is not { Count: > 0 };
 
-    private Task ContinueAsync() => TryAsync(() => Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), "Continue.")));
+    private Task ContinueAsync() => SendAsync(new Prompt(Guid.NewGuid(), "Continue."));
 
     private async Task AnswerAsync(Answer answer)
     {

@@ -82,7 +82,7 @@ async Task HandleAsync(JsonNode message)
             cancelled.GetOrAdd((string)p["sessionId"]!, _ => new()).TrySetResult();
             break;
         case "session/prompt":
-            await PromptAsync(message, ((string)p["prompt"]![0]!["text"]!).Split(' ')[0]);
+            await PromptAsync(message, ((string?)p["prompt"]![0]!["text"] ?? "parts").Split(' ')[0]);
             break;
         default:
             if (message["id"] is not null)
@@ -165,6 +165,10 @@ async Task PromptAsync(JsonNode message, string what)
         case "setup":
             // Backwards, because the runner hides values it knows.
             Say(string.Concat($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}".Reverse()));
+            break;
+        case "parts":
+            // What came with the prompt besides its text.
+            Say(string.Join('\n', message["params"]!["prompt"]!.AsArray().Where(b => (string?)b!["type"] != "text").Select(b => b!.ToJsonString())));
             break;
         case "leak":
             Say($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}");

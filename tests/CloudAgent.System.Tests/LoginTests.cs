@@ -78,6 +78,18 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     }
 
     [Fact]
+    public async Task Files_go_up_and_down_with_the_login_of_the_browser()
+    {
+        var page = await OpenAsync("/new", "alice");
+        await page.GetByLabel("Attach files").SetInputFilesAsync(new FilePayload { Name = "notes.txt", MimeType = "text/plain", Buffer = "one"u8.ToArray() });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start" }).ClickAsync();
+        var download = await page.RunAndWaitForDownloadAsync(() => page.Locator(".me a.file").ClickAsync());
+        Assert.Equal("notes.txt", download.SuggestedFilename);
+        using var reader = new StreamReader(await download.CreateReadStreamAsync());
+        Assert.Equal("one", await reader.ReadToEndAsync());
+    }
+
+    [Fact]
     public async Task Signing_out_ends_the_login_of_this_browser()
     {
         var page = await OpenAsync("/settings", "alice");

@@ -17,12 +17,13 @@ public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 /// <param name="LastEnd">How the last turn ended. Null while one is running.</param>
 /// <param name="WorkingSince">When the running turn began.</param>
 /// <param name="SeenAt">When <paramref name="SeenSeq"/> was last moved.</param>
+/// <param name="DriveUsed">In percent.</param>
 /// <param name="HasStarted">True when a pod has run before, so the processor is fixed.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
     PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
-    DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null);
+    DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null, int? DriveUsed = null);
 
 /// <param name="Seq">Everything up to this entry was on a screen.</param>
 public sealed record Seen(long Seq);

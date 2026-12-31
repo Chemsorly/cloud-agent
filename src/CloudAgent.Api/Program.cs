@@ -16,6 +16,7 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(settings.Postgres));
 builder.Services.AddSingleton<SessionKeys>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<SettingsStore>();
+builder.Services.AddSingleton<FileStore>();
 builder.Services.AddSingleton<SessionStream>();
 builder.Services.AddSingleton<SessionListStream>();
 builder.Services.AddSingleton<RunnerStore>();
@@ -26,6 +27,8 @@ builder.Services.AddLogin(settings.Login);
 // It warns about a key ring that nobody uses, see Protection.
 builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
 builder.Services.AddHttpClient<RunnerCaller>(http => http.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers();
+builder.Services.AddHttpClient<WorkspaceCaller>(http => http.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) }).RemoveAllLoggers();
 
 var app = builder.Build();
 await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());

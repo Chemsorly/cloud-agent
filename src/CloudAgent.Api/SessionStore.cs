@@ -29,7 +29,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
                 """,
                 [
                     wanted.Id, owner.Id, wanted.Agent, wanted.Model?.Model, wanted.Model?.Effort,
-                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text)
+                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text) ?? wanted.Prompt.Files?[0].Name
                 ], ct);
 
         // If this fails, the browser sends the same again and both steps are repeated without harm.
@@ -52,10 +52,24 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         if (added == 0)
             return Outcome.Done;
 
+        if (prompt.Files is { Count: > 0 } files)
+            await session.Connection.ExecuteAsync("update files set session = $1 where id = any($2) and owner = $3 and session is null",
+                [id, files.Select(f => f.Id).ToArray(), owner.Id], ct);
         session.Awake = true;
         session.Active = true;
         await session.SaveAsync(ct);
         _ = runners.LookAsync(id);
+        return Outcome.Done;
+    }
+
+    public async Task<Outcome> WakeAsync(Owner owner, Guid id, CancellationToken ct)
+    {
+        await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
+        if (session is null)
+            return Outcome.NotFound;
+        session.Awake = true;
+        session.Active = true;
+        await session.SaveAsync(ct);
         return Outcome.Done;
     }
 
@@ -229,7 +243,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
             row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
             row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
-            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null), ct);
+            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used")), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

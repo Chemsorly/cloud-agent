@@ -7,7 +7,7 @@ namespace CloudAgent.Runner;
 
 /// <summary>Takes what is in the inbox, and runs one turn after the other.</summary>
 internal sealed class Worker(
-    RunnerSettings settings, ApiClient api, IHostApplicationLifetime lifetime, ILoggerFactory loggers, TimeProvider time)
+    RunnerSettings settings, ApiClient api, Workspace workspace, IHostApplicationLifetime lifetime, ILoggerFactory loggers, TimeProvider time)
     : BackgroundService
 {
     private const long RawMessages = 20_000_000;
@@ -81,7 +81,7 @@ internal sealed class Worker(
         var chat = new Chat(mapping, time);
         var sender = new Sender(api, chat, startId, secrets);
         using var recorder = new AcpRecorder(Path.Combine(settings.Own, "acp.jsonl"), secrets, time, RawMessages);
-        await using var agent = new AgentSession(settings, mapping, user, chat, recorder, loggers.CreateLogger<AgentSession>());
+        await using var agent = new AgentSession(settings, mapping, user, new Attachments(api, settings), chat, recorder, loggers.CreateLogger<AgentSession>());
         agent.ChooseModel(session.Model);
 
         // Goes on after "stopping": the last entries are still to be sent.
@@ -116,6 +116,7 @@ internal sealed class Worker(
         Turn? running = null;
         while (true)
         {
+            chat.ReportDrive(workspace.DriveUsed());
             var inbox = await api.ReadInboxAsync(ct);
             foreach (var item in inbox.Items.Where(i => i.Kind != InboxKind.Prompt && _seen.Add(i.Id)))
             {

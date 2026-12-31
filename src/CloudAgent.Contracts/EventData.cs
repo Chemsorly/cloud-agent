@@ -18,6 +18,7 @@ public abstract record EventData
         ["session"] = typeof(SessionChanged),
         ["usage"] = typeof(Usage),
         ["account"] = typeof(Account),
+        ["drive"] = typeof(DriveUsed),
         ["other"] = typeof(OtherMessage)
     };
     private static readonly Dictionary<Type, string> TypeNames = Types.ToDictionary(t => t.Value, t => t.Key);
@@ -119,6 +120,9 @@ public sealed record AgentOption(string Id, string Name, string? Description = n
 public enum LoginState { Unknown, Valid, Expired }
 
 public sealed record AccountLimit(string Id, string Label, double UsedPercent, DateTimeOffset? ResetsAt = null);
+
+/// <summary>How full the drive is. Belongs to the session as it is now, so it is not part of the chat log.</summary>
+public sealed record DriveUsed(int Percent) : EventData;
 
 /// <summary>A message of the agent we have no type for, kept as it came.</summary>
 /// <param name="Name">What the agent calls it.</param>

@@ -51,6 +51,61 @@ export function follow(box, listener) {
     };
 }
 
+// Files come by the button, by pasting them, and by dropping them anywhere on the page. They don't go through .NET: that would hold
+// all of a file in memory more than once.
+export function attach(form, listener) {
+    const input = form.querySelector('input[type=file]');
+    const take = async files => {
+        const uploads = [];
+        for (const file of [...files])
+            uploads.push([file, await listener.invokeMethodAsync('OnFile', file.name, file.type, file.size)]);
+        for (const [file, address] of uploads) {
+            if (!address) continue;
+            let status = 0;
+            try {
+                const type = file.type || 'application/octet-stream';
+                status = (await fetch(address, { method: 'PUT', body: file, headers: { 'X-Cloud-Agent': '1', 'Content-Type': type } })).status;
+            } catch {
+                // No connection.
+            }
+            await listener.invokeMethodAsync('OnStored', address, status);
+        }
+    };
+    const hasFiles = event => event.dataTransfer?.types.includes('Files');
+    const picked = () => { take(input.files); input.value = ''; };
+    const pasted = event => {
+        // Office programs add a picture of the text.
+        if (!event.clipboardData.files.length || event.clipboardData.types.includes('text/plain')) return;
+        event.preventDefault();
+        take(event.clipboardData.files);
+    };
+    // Without this, the browser would leave the page and open the file.
+    const over = event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        form.classList.add('drop');
+    };
+    const left = event => { if (!event.relatedTarget) form.classList.remove('drop'); };
+    const dropped = event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        form.classList.remove('drop');
+        take(event.dataTransfer.files);
+    };
+    input.addEventListener('change', picked);
+    form.addEventListener('paste', pasted);
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', left);
+    document.addEventListener('drop', dropped);
+    return {
+        stop() {
+            document.removeEventListener('dragover', over);
+            document.removeEventListener('dragleave', left);
+            document.removeEventListener('drop', dropped);
+        }
+    };
+}
+
 // Enter sends, except on a phone: its keyboard has no other way to begin a new line.
 document.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches?.('[data-send]')

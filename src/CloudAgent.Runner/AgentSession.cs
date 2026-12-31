@@ -9,7 +9,7 @@ namespace CloudAgent.Runner;
 
 /// <summary>The agent with its one session. It is started when it is needed, and again after it has crashed.</summary>
 internal sealed class AgentSession(
-    RunnerSettings settings, AgentMapping mapping, UserSettings user, Chat chat, IAcpTrace trace, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
+    RunnerSettings settings, AgentMapping mapping, UserSettings user, Attachments attachments, Chat chat, IAcpTrace trace, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
 {
     private readonly SemaphoreSlim _starting = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<IReadOnlyList<FieldAnswer>?>> _questions = new();
@@ -66,7 +66,9 @@ internal sealed class AgentSession(
             await SetOptionAsync(client, "thought_level", model.Effort, ct);
             _model = null;
         }
-        return await client.PromptAsync(_id, [AcpContent.Text(prompt.Text)], ct);
+        var files = await attachments.SaveAsync(prompt.Files ?? [], ct);
+        // Models refuse an empty text.
+        return await client.PromptAsync(_id, string.IsNullOrWhiteSpace(prompt.Text) ? [.. files] : [AcpContent.Text(prompt.Text), .. files], ct);
     }
 
     public async Task CancelAsync(CancellationToken ct)

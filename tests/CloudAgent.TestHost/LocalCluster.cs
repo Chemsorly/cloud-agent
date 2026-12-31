@@ -26,6 +26,9 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
 
     public IEnumerable<string> Output => _output;
 
+    /// <summary>The folder that is the drive of this session.</summary>
+    public string DriveOf(Guid session) => _drives[session];
+
     public async Task<IReadOnlyList<ClusterSession>> ListAsync(CancellationToken ct)
     {
         var sessions = new List<ClusterSession>();

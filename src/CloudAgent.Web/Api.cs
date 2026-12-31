@@ -47,11 +47,38 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
             response.EnsureSuccessStatusCode();
     }
 
-    public async Task SendPromptAsync(Guid session, Prompt prompt)
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> SendPromptAsync(Guid session, Prompt prompt)
     {
         using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Prompts, session), prompt);
+        return await ProblemAsync(response);
+    }
+
+    public async Task WakeAsync(Guid session)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Wake, session), null);
         response.EnsureSuccessStatusCode();
     }
+
+    public async Task<(HttpStatusCode, Folder?)> ReadFolderAsync(Guid session, string path)
+    {
+        using var response = await SendAsync(HttpMethod.Get, Address(Routes.SessionFolder, session, path), null);
+        return (response.StatusCode, response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<Folder>(ContractJson.Options) : null);
+    }
+
+    /// <summary>Not more than <paramref name="most"/> bytes.</summary>
+    public async Task<(HttpStatusCode, byte[]?)> ReadFileAsync(Guid session, string path, int most)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"{Address(Routes.SessionFile, session, path)}&most={most}", null);
+        return (response.StatusCode, response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync() : null);
+    }
+
+    public static string FileAddress(Guid session, string path, bool isDownload) =>
+        Address(Routes.SessionFile, session, path) + (isDownload ? "&download=true" : "");
+
+    public static string ArchiveAddress(Guid session, string path) => Address(Routes.SessionArchive, session, path);
+
+    private static string Address(string route, Guid session, string path) => $"{Routes.For(route, session)}?path={Uri.EscapeDataString(path)}";
 
     /// <summary>Does nothing when the agent has it already.</summary>
     public async Task WithdrawAsync(Guid session, Guid prompt)

@@ -1,10 +1,37 @@
-<form class="box" @onsubmit="SendAsync">
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+
+<form class="box" @ref="_form" @onsubmit="SendAsync">
+    @if (Files is { List.Count: > 0 })
+    {
+        <ul class="attached" aria-label="Attached files">
+            @foreach (var attachment in Files.List)
+            {
+                <li @key="attachment.File.Id" class="file @(attachment.State == AttachmentState.Failed ? "failed" : null)">
+                    @if (attachment.State == AttachmentState.Uploading)
+                    {
+                        <i class="spin" role="img" aria-label="Uploading"></i>
+                    }
+                    else
+                    {
+                        <Icon Name="file" />
+                    }
+                    <span>@attachment.File.Name@(attachment.Problem is null ? null : $": {attachment.Problem}")</span>
+                    <button type="button" aria-label="Remove @attachment.File.Name" @onclick="() => Files.Remove(attachment.File.Id)"><Icon Name="close" /></button>
+                </li>
+            }
+        </ul>
+    }
     @* The grid cell is as high as the copy of the text, and the field fills it. *@
     <div class="grow" data-text="@Text">
         <textarea rows="1" aria-label="@Label" placeholder="@Placeholder" value="@Text" data-send
                   @oninput="e => TextChanged.InvokeAsync((string?)e.Value)"></textarea>
     </div>
     <div class="tools">
+        @if (Files is not null)
+        {
+            <label class="icon attach" title="Attach files, or paste and drop them"><Icon Name="clip" /><input type="file" multiple aria-label="Attach files" /></label>
+        }
         @ChildContent
         <span class="gap"></span>
         @if (OnStop.HasDelegate)
@@ -22,8 +49,8 @@
     [Parameter] public string? Placeholder { get; set; }
     [Parameter] public string SendLabel { get; set; } = "Send";
 
-    /// <summary>There is something to send besides the text.</summary>
-    [Parameter] public bool HasMore { get; set; }
+    /// <summary>Without it, nothing can be attached. Has to be there from the beginning.</summary>
+    [Parameter] public Attachments? Files { get; set; }
 
     /// <summary>The text stays when this fails.</summary>
     [Parameter] public EventCallback OnSend { get; set; }
@@ -34,9 +61,46 @@
     /// <summary>More controls beside the button.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
+    private ElementReference _form;
+    private DotNetObjectReference<Composer>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _files;
     private bool _isSending;
 
-    private bool CanSend => HasMore || !string.IsNullOrWhiteSpace(Text);
+    private bool CanSend => (Files?.Files is not null || !string.IsNullOrWhiteSpace(Text)) && Files is null or { IsReady: true };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Files is null)
+            return;
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/CloudAgent.Chat/chat.js");
+            _files = await _module.InvokeAsync<IJSObjectReference>("attach", _form, _self);
+        }
+        catch (JSException)
+        {
+            // Writing works without it.
+        }
+    }
+
+    /// <returns>Where the file goes, or null when it is refused.</returns>
+    [JSInvokable]
+    public string? OnFile(string name, string mediaType, long size)
+    {
+        var file = Files!.Add(name, mediaType, size);
+        StateHasChanged();
+        return file is null ? null : $"{Routes.For(Routes.File, file.Id)}?name={Uri.EscapeDataString(name)}";
+    }
+
+    [JSInvokable]
+    public void OnStored(string address, int status)
+    {
+        foreach (var file in Files!.List.Select(a => a.File).Where(f => address.StartsWith(Routes.For(Routes.File, f.Id))).ToList())
+            Files.Finish(file.Id, status is >= 200 and < 300);
+        StateHasChanged();
+    }
 
     private async Task SendAsync()
     {
@@ -51,5 +115,28 @@
         {
             _isSending = false;
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_files is not null)
+            {
+                await _files.InvokeVoidAsync("stop");
+                await _files.DisposeAsync();
+            }
+            if (_module is not null)
+                await _module.DisposeAsync();
+        }
+        catch (JSException)
+        {
+            // The page is going away.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The same.
+        }
+        _self?.Dispose();
     }
 }
