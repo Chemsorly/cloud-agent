@@ -43,8 +43,22 @@ public sealed class Cluster
         await cluster._k3s.CopyAsync(await File.ReadAllBytesAsync("postgres.yaml"), "/tmp/postgres.yaml");
         await cluster._k3s.CopyAsync(await chart, "/tmp/chart.yaml");
         await cluster.KubectlAsync("apply", "-f", "/tmp/postgres.yaml", "-f", "/tmp/chart.yaml");
-        foreach (var deployment in new[] { "postgres", "cloud-agent-api", "cloud-agent-controller" })
-            await cluster.KubectlAsync("rollout", "status", $"deployment/{deployment}", "--timeout=120s");
+        try
+        {
+            foreach (var deployment in new[] { "postgres", "cloud-agent-api", "cloud-agent-controller" })
+                await cluster.KubectlAsync("rollout", "status", $"deployment/{deployment}", "--timeout=120s");
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Without this, nobody knows why.
+            throw new InvalidOperationException($"""
+                {ex.Message}
+                {await cluster.KubectlAsync("get", "pods", "-o", "wide")}
+                {await cluster.KubectlAsync("get", "events", "--sort-by=.lastTimestamp", "-o", "custom-columns=KIND:.involvedObject.kind,NAME:.involvedObject.name,REASON:.reason,TEXT:.message")}
+                {await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--prefix", "--tail=15")}
+                {await cluster.RunAsync("df", "-h", "/var/lib/rancher")}
+                """);
+        }
         return cluster;
     }
 
