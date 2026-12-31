@@ -122,6 +122,15 @@ public sealed class TestSession
         await command.ExecuteNonQueryAsync();
     }
 
+    /// <summary>All rows with settings as text, as somebody with a copy of the database sees them.</summary>
+    public async Task<string> StoredSettingsAsync()
+    {
+        await using var connection = new NpgsqlConnection(_postgres);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("select string_agg(value::text, '') from settings", connection);
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>What is in progress, as it is in the database.</summary>
     public async Task<IReadOnlyList<EventData>> DraftAsync()
     {

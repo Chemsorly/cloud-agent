@@ -20,6 +20,13 @@ internal sealed class ClaudeMapping : AgentMapping
             """);
     }
 
+    public override void WriteRules(string home, string environment, string instructions)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(home, ".claude", "rules")).FullName;
+        File.WriteAllText(Path.Combine(folder, "cloud-agent-machine.md"), environment);
+        File.WriteAllText(Path.Combine(folder, "cloud-agent-instructions.md"), instructions);
+    }
+
     public override string? ParentOf(JsonNode? update) => update.Text("_meta", "claudeCode", "parentToolUseId");
 
     public override bool IsQuestion(string toolName) => toolName == "AskUserQuestion";

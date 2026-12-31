@@ -76,6 +76,39 @@ public sealed class MenuTests(WithoutRunners fixture) : IClassFixture<WithoutRun
         await Expect(page.GetByLabel("Model")).ToHaveValueAsync("haiku");
     }
 
+    [Fact]
+    public async Task Limits_are_shown_with_their_age_and_reset()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var limits = page.GetByLabel("Limits of the subscriptions");
+        await Expect(limits).ToContainTextAsync("Known after the first session");
+
+        var now = DateTimeOffset.UtcNow;
+        await session.SendAsync(Event(null, new Account(LoginState.Valid,
+            [new AccountLimit("five_hour", "Session", 42, now.AddHours(2)), new AccountLimit("seven_day", "Week", 18, now.AddDays(3))])));
+        await Expect(limits).ToContainTextAsync("42 %");
+        await Expect(limits).ToContainTextAsync("7 days");
+        await Expect(limits).Not.ToContainTextAsync("As of");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf("app-limits") });
+
+        // Used up: the note in the chat says until when.
+        await session.SendAsync(
+            Event(null, new Account(LoginState.Valid, [new AccountLimit("five_hour", "Session", 100, now.AddHours(2)), new AccountLimit("seven_day", "Week", 30, now.AddDays(3))])),
+            Event(1, new TurnEnded(TurnEnd.LimitReached, "You have hit your limit")));
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("It can be used again:");
+
+        var other = await _system.NewSessionAsync();
+        await other.SendAsync(Event(null, new Account(LoginState.Valid,
+            [new AccountLimit("five_hour", "Session", 42, now.AddHours(-1)), new AccountLimit("seven_day", "Week", 18, now.AddDays(3))])) with { Time = now.AddHours(-3) });
+        page = await OpenAsync(other.User, $"s/{other.Id}");
+        limits = page.GetByLabel("Limits of the subscriptions");
+        await Expect(limits).ToContainTextAsync("As of");
+        await Expect(limits).ToContainTextAsync("was reset");
+        await Expect(limits).Not.ToContainTextAsync("42 %");
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task A_session_is_renamed_gets_another_machine_and_is_deleted(bool phone)
     {

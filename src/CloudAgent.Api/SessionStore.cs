@@ -175,8 +175,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
     public async Task<Offer> OfferAsync(Owner owner, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
-        var known = (await connection.QueryAsync("select agent, account, updated_at from logins where owner = $1", [owner.Id],
-            r => new AgentInfo(r.Get<string>("agent")!, r.Json<Account>("account"), r.Get<DateTimeOffset>("updated_at")), ct))
+        var known = (await connection.QueryAsync("select agent, account, limits_at from logins where owner = $1", [owner.Id],
+            r => new AgentInfo(r.Get<string>("agent")!, r.Json<Account>("account"), r.Get<DateTimeOffset?>("limits_at")), ct))
             .ToDictionary(a => a.Id);
         return new Offer([.. settings.Agents.Select(a => known.GetValueOrDefault(a) ?? new AgentInfo(a))],
             settings.DefaultMachine, settings.Limit);

@@ -18,8 +18,8 @@ internal sealed class Sender(ApiClient api, Chat chat, Guid startId, IReadOnlyLi
     private readonly List<long> _handled = [];
     private readonly HashSet<Guid> _refused = [];
     private readonly List<TaskCompletionSource> _waiting = [];
-    // As they look inside of JSON. Short values would hide harmless text.
-    private readonly string[] _secrets = [.. secrets.Where(s => s.Length >= 8).Select(s => ApiClient.Json(s)[1..^1])];
+    // As they look inside of JSON.
+    private readonly string[] _secrets = [.. secrets.Select(s => ApiClient.Json(s)[1..^1])];
 
     /// <summary>Tells the API with the next batch that an inbox item is done.</summary>
     public void MarkHandled(long item)

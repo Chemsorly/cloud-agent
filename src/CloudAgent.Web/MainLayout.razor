@@ -4,9 +4,10 @@
 
 <div class="app" data-view="@(_path.Length == 0 ? "list" : "main")">
     <aside class="side">
-        <div class="side-top"><a href="" class="name">Cloud Agent</a></div>
+        <div class="side-top"><a href="" class="name">Cloud Agent</a><a class="icon" href="settings" title="Settings" aria-label="Settings"><Icon Name="gear" /></a></div>
         <a class="btn primary new-session" href="new"><Icon Name="plus" />New session</a>
         <SessionListView Shown="_shown" />
+        <Limits />
     </aside>
     <main class="main">@Body</main>
 </div>

@@ -47,6 +47,23 @@ public sealed class SessionListTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task What_a_new_pod_does_not_know_yet_leaves_the_limits_alone()
+    {
+        var session = await api.NewSessionAsync();
+        var then = DateTimeOffset.UtcNow.AddHours(-2);
+        await session.SendAsync(Event(null, new Account(LoginState.Valid, [new AccountLimit("five_hour", "5 hours", 42)])) with { Time = then });
+        await session.SendAsync(Event(null, new Account(LoginState.Unknown, Models: [new AgentOption("opus", "Opus")])));
+
+        await using var stream = await session.Browser.GetStreamAsync(Routes.SessionsStream);
+        await using var parts = SseParser.Create(stream).EnumerateAsync().GetAsyncEnumerator();
+        Assert.True(await parts.MoveNextAsync());
+        var agent = JsonSerializer.Deserialize<SessionListPart>(parts.Current.Data, ContractJson.Options)!.Offer!.Agents.Single(a => a.Id == "claude");
+        Assert.Equal((LoginState.Valid, 42d, "opus"),
+            (agent.Account!.Login, agent.Account.Limits!.Single().UsedPercent, agent.Account.Models!.Single().Id));
+        Assert.Equal(then, agent.LimitsAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
     public async Task The_live_list_has_only_the_own_sessions()
     {
         var mine = await api.NewSessionAsync();

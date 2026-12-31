@@ -22,6 +22,11 @@ internal class AgentMapping
     /// <summary>Writes the agent's settings before it starts. They are ours, so they are written every time.</summary>
     public virtual void WriteSettings(string home) { }
 
+    /// <summary>Texts the agent reads before everything else, in every session. They stay out of the workspace.</summary>
+    /// <param name="environment">Where the agent is.</param>
+    /// <param name="instructions">What the person has written, may be empty.</param>
+    public virtual void WriteRules(string home, string environment, string instructions) { }
+
     /// <summary>The message a subagent belongs to, or null.</summary>
     public virtual string? ParentOf(JsonNode? update) => null;
 

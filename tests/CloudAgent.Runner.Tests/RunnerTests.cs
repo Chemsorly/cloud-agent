@@ -234,3 +234,43 @@ public sealed class AccessTests
         Assert.Equal(401, (int)(await stranger.PostAsync($"{runner.Address}{Routes.Look}", null)).StatusCode);
     }
 }
+
+public sealed class SettingsTests
+{
+    private const string Token = "to\"ken\\of-the-person";
+    private const string Header = "Bearer abcdefgh";
+
+    [Fact]
+    public async Task The_agent_knows_its_machine_and_gets_servers_and_variables()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Settings = new UserSettings("Short answers.",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp", [new Variable("Authorization", Header)]),
+            new McpServer("files", McpTransport.Stdio, "npx -y 'my files' \"\"")
+        ], [new Variable("MY_TOKEN", Token), new Variable("HOME", "/elsewhere")]));
+        runner.Prompt("setup");
+        runner.Prompt("leak");
+
+        var texts = (await runner.TurnsAsync(2)).OfType<AgentText>().Select(t => t.Text).ToList();
+        Assert.Equal("""
+            [{"type":"http","name":"github","url":"https://example.com/mcp","headers":[{"name":"Authorization","value":"Bearer abcdefgh"}]},
+            {"name":"files","command":"npx","args":["-y","my files",""],"env":[]}]
+            """.ReplaceLineEndings("") + $" {Token}", string.Concat(texts[0].Reverse()));
+
+        // Neither the chat nor the record on the drive has a value.
+        Assert.Contains("\"value\":\"[hidden]\"", texts[1]);
+        Assert.EndsWith(" [hidden]", texts[1]);
+        await runner.EndAsync();
+        var record = File.ReadAllText(Path.Combine(runner.Drive, ".cloud-agent/acp.jsonl"));
+        Assert.Contains("mcpServers", record);
+        Assert.DoesNotContain(Header, record);
+
+        var rules = Path.Combine(runner.Drive, "home/.claude/rules");
+        Assert.Equal("Short answers.", File.ReadAllText(Path.Combine(rules, "cloud-agent-instructions.md")));
+        var machine = File.ReadAllText(Path.Combine(rules, "cloud-agent-machine.md"));
+        foreach (var fact in new[] { "At most 2 CPUs and 1.5 GB memory", "with 7 GB", "no root", $"{runner.Drive}/workspace", "`MY_TOKEN`", "`github`, `files`" })
+            Assert.Contains(fact, machine);
+        Assert.DoesNotContain(Token, machine);
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(runner.Drive, "workspace")));
+    }
+}

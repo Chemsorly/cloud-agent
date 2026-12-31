@@ -62,7 +62,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
         {
             lock (_lock)
                 Starts.Add(start.StartId);
-            return new RunnerSession(Session, "claude", _turns, new Machine(1, 1, 1, 1, 1, false), Model);
+            return new RunnerSession(Session, "claude", _turns, new Machine(1, 2, 1024, 1536, 7, false), Model, Settings);
         });
         _api.MapPost(Routes.RunnerBatches, (RunnerBatch batch) =>
         {
@@ -99,6 +99,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
     public string Drive { get; } = Directory.CreateTempSubdirectory("drive-").FullName;
     public bool Away { get; set; }
     public ModelChoice? Model { get; set; }
+    public UserSettings? Settings { get; set; }
     public List<Guid> Starts { get; } = [];
     public HashSet<Guid> Withdrawn { get; } = [];
     public IReadOnlyList<EventData> Draft { get; private set; } = [];

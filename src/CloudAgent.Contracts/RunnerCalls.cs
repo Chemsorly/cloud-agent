@@ -8,7 +8,9 @@ public sealed record RunnerStart(Guid StartId, string Version, string? Architect
 /// <param name="Agent">For example <c>claude</c>.</param>
 /// <param name="LastTurn">The runner numbers its turns from here on. 0 for a new session.</param>
 /// <param name="Model">Null for the agent's own default.</param>
-public sealed record RunnerSession(Guid SessionId, string Agent, int LastTurn, Machine Machine, ModelChoice? Model = null);
+/// <param name="Settings">With all values.</param>
+public sealed record RunnerSession(Guid SessionId, string Agent, int LastTurn, Machine Machine, ModelChoice? Model = null,
+    UserSettings? Settings = null);
 
 /// <summary>Sent again, unchanged, until the API confirms it with a <see cref="BatchResult"/>. The next one follows after that.</summary>
 /// <param name="Number">Counts up from 1 per start of the runner. The API ignores a number it already has.</param>

@@ -82,11 +82,11 @@ public sealed class AcpClient : IAsyncDisposable
     }
 
     /// <returns>The session's id, and the whole answer with its modes and options.</returns>
-    public async Task<(string SessionId, JsonElement Raw)> NewSessionAsync(string directory, CancellationToken ct = default)
+    public async Task<(string SessionId, JsonElement Raw)> NewSessionAsync(string directory, JsonArray? servers = null, CancellationToken ct = default)
     {
         var raw = await _connection.RequestAsync("session/new", new JsonObject
         {
-            ["cwd"] = directory, ["mcpServers"] = new JsonArray()
+            ["cwd"] = directory, ["mcpServers"] = servers?.DeepClone() ?? new JsonArray()
         }, ct);
         return (Text(raw, "sessionId") ?? throw new InvalidDataException("The tool returned no session id."), raw);
     }
@@ -95,10 +95,10 @@ public sealed class AcpClient : IAsyncDisposable
     /// Continues a stored session. Its history arrives as updates before this completes.
     /// <paramref name="directory"/> must be the one the session was created in.
     /// </summary>
-    public Task<JsonElement> LoadSessionAsync(string sessionId, string directory, CancellationToken ct = default) =>
+    public Task<JsonElement> LoadSessionAsync(string sessionId, string directory, JsonArray? servers = null, CancellationToken ct = default) =>
         _connection.RequestAsync("session/load", new JsonObject
         {
-            ["sessionId"] = sessionId, ["cwd"] = directory, ["mcpServers"] = new JsonArray()
+            ["sessionId"] = sessionId, ["cwd"] = directory, ["mcpServers"] = servers?.DeepClone() ?? new JsonArray()
         }, ct);
 
     /// <summary>Sets one of the session's options, for example its model. The ids come from the answer to a new session.</summary>
