@@ -138,7 +138,9 @@ internal sealed class Worker(
                 }
                 turn++;
                 running = new Turn();
-                running.Done = RunTurnAsync(running, prompt, chat, agent, ct).ContinueWith(_ => Look(), ct);
+                running.Done = RunTurnAsync(running, prompt, chat, agent, ct);
+                // After it is done, not as a part of it: looking too early would find a turn that still runs.
+                _ = running.Done.ContinueWith(_ => Look(), ct);
             }
 
             await _look.WaitAsync(LookAnyway, ct);
