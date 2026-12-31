@@ -20,6 +20,5 @@ public sealed record SessionEvent(long Seq, DateTimeOffset Time, int? Turn, stri
     : Entry(Turn, Type, Data);
 
 /// <summary>An entry on its way from the runner to the API.</summary>
-/// <param name="Number">Counts up from 1 per start of the runner. The API ignores a number it already has.</param>
-public sealed record RunnerEvent(long Number, DateTimeOffset Time, int? Turn, string Type, JsonElement Data)
+public sealed record RunnerEvent(DateTimeOffset Time, int? Turn, string Type, JsonElement Data)
     : Entry(Turn, Type, Data);

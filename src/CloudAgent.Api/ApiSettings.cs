@@ -1,0 +1,36 @@
+using CloudAgent.Contracts;
+
+namespace CloudAgent.Api;
+
+internal sealed class ApiSettings
+{
+    /// <summary>For browsers.</summary>
+    public int PublicPort { get; init; } = 8080;
+
+    /// <summary>For runners and the Controller. Must not be reachable from outside the cluster.</summary>
+    public int InternalPort { get; init; } = 8081;
+
+    /// <summary>Connection string.</summary>
+    public required string Postgres { get; init; }
+
+    /// <summary>The keys of all sessions are derived from this one.</summary>
+    public required string MasterKey { get; init; }
+
+    public required string ControllerKey { get; init; }
+
+    /// <summary>For a new session without a choice of its own.</summary>
+    public Machine DefaultMachine { get; init; } = new(0.25m, 2, 1024, 4096, 5, Root: false);
+
+    public static ApiSettings From(IConfiguration configuration)
+    {
+        var settings = configuration.Get<ApiSettings>()!;
+        foreach (var (name, value) in new[]
+                 {
+                     (nameof(Postgres), settings.Postgres), (nameof(MasterKey), settings.MasterKey),
+                     (nameof(ControllerKey), settings.ControllerKey)
+                 })
+            if (string.IsNullOrWhiteSpace(value))
+                throw new InvalidOperationException($"The setting {name} is missing.");
+        return settings;
+    }
+}

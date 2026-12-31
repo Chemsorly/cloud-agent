@@ -1,0 +1,122 @@
+using System.Text.Json;
+using CloudAgent.Contracts;
+using Npgsql;
+
+namespace CloudAgent.Api;
+
+/// <summary>
+/// One session, locked for a change. Everything that changes a session goes through here, so changes happen one after the
+/// other, on all replicas. Nothing is stored before <see cref="SaveAsync"/>.
+/// </summary>
+internal sealed class LockedSession : IAsyncDisposable
+{
+    private readonly NpgsqlTransaction _transaction;
+    private readonly List<SessionEvent> _events = [];
+
+    private LockedSession(NpgsqlConnection connection, NpgsqlTransaction transaction, NpgsqlDataReader row)
+    {
+        Connection = connection;
+        _transaction = transaction;
+        Id = row.Get<Guid>("id");
+        Owner = row.Get<string>("owner")!;
+        Agent = row.Get<string>("agent")!;
+        Name = row.Get<string>("name");
+        Model = row.Get<string>("model");
+        Effort = row.Get<string>("effort");
+        Machine = row.Json<Machine>("machine");
+        Awake = row.Get<bool>("awake");
+        LastSeq = row.Get<long>("last_seq");
+        LastTurn = row.Get<int>("last_turn");
+        OpenTurn = row.Get<int?>("open_turn");
+        OpenAskings = [.. row.Get<string[]>("open_askings")!];
+        RunnerStart = row.Get<Guid?>("runner_start");
+        RunnerBatch = row.Get<long>("runner_batch");
+    }
+
+    public NpgsqlConnection Connection { get; }
+    public Guid Id { get; }
+    public string Owner { get; }
+    public string Agent { get; }
+    public Machine Machine { get; }
+    public string? Name { get; set; }
+    public string? Model { get; set; }
+    public string? Effort { get; set; }
+    public bool Awake { get; set; }
+    public long LastSeq { get; private set; }
+    public int LastTurn { get; set; }
+    public int? OpenTurn { get; set; }
+    public List<string> OpenAskings { get; }
+    public Guid? RunnerStart { get; set; }
+    public long RunnerBatch { get; set; }
+
+    /// <summary>Moves the last activity to now.</summary>
+    public bool Active { get; set; }
+
+    /// <param name="owner">Null for the runner, which has shown the key of this session.</param>
+    /// <returns>Null when there is no such session, or it belongs to somebody else.</returns>
+    public static async Task<LockedSession?> OpenAsync(
+        NpgsqlDataSource database, Guid id, Owner? owner, CancellationToken ct)
+    {
+        var connection = await database.OpenConnectionAsync(ct);
+        try
+        {
+            var transaction = await connection.BeginTransactionAsync(ct);
+            var found = await connection.QueryAsync(
+                "select * from sessions where id = $1 and ($2::text is null or owner = $2) for update",
+                [id, owner?.Id], row => new LockedSession(connection, transaction, row), ct);
+            if (found is [var session])
+                return session;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+        await connection.DisposeAsync();
+        return null;
+    }
+
+    public void Append(DateTimeOffset time, int? turn, string type, JsonElement data) =>
+        _events.Add(new SessionEvent(++LastSeq, time, turn, type, data));
+
+    public void Append(int? turn, EventData data) => Append(DateTimeOffset.UtcNow, turn, data.Type, data.ToJson());
+
+    public async Task SaveAsync(CancellationToken ct)
+    {
+        if (_events.Count > 0)
+            await Connection.ExecuteAsync(
+                """
+                insert into events (session, seq, time, turn, type, data)
+                select $1, seq, time, turn, type, data::json
+                from unnest($2::bigint[], $3::timestamptz[], $4::int[], $5::text[], $6::text[]) as e (seq, time, turn, type, data)
+                """,
+                [
+                    Id, _events.Select(e => e.Seq).ToArray(), _events.Select(e => e.Time.ToUniversalTime()).ToArray(),
+                    _events.Select(e => e.Turn).ToArray(), _events.Select(e => e.Type).ToArray(),
+                    _events.Select(e => e.Data.GetRawText()).ToArray()
+                ], ct);
+
+        await Connection.ExecuteAsync(
+            """
+            update sessions set name = $2, model = $3, effort = $4, awake = $5, last_seq = $6, last_turn = $7, open_turn = $8,
+                open_askings = $9, runner_start = $10, runner_batch = $11,
+                last_activity = case when $12 then now() else last_activity end
+            where id = $1
+            """,
+            [
+                Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
+                Active
+            ], ct);
+
+        // Only says "look". Postgres sends it when the change is visible to others.
+        await Connection.ExecuteAsync("select pg_notify('session', $1)", [Id.ToString()], ct);
+        await _transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Without <see cref="SaveAsync"/> before, nothing has changed.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _transaction.DisposeAsync();
+        await Connection.DisposeAsync();
+    }
+}

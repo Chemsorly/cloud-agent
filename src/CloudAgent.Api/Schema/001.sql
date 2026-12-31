@@ -1,0 +1,61 @@
+-- Data that comes from an agent is "json", not "jsonb": it is kept exactly as it came, and jsonb refuses some valid texts
+-- (for example a zero character in the output of a command).
+
+create table sessions (
+    id            uuid primary key,
+    owner         text not null,
+    agent         text not null,
+    name          text,
+    model         text,
+    effort        text,
+    machine       json not null,
+    awake         boolean not null,
+    created_at    timestamptz not null default now(),
+    last_activity timestamptz not null default now(),
+    last_seq      bigint not null default 0,
+    seen_seq      bigint not null default 0,
+    last_turn     int not null default 0,
+    open_turn     int,                          -- null: no turn is running
+    open_askings  text[] not null default '{}', -- ids of questions without an answer
+    runner_start  uuid,                         -- null: no runner has started since the session woke up
+    runner_batch  bigint not null default 0     -- last batch of this start
+);
+create index on sessions (owner, last_activity desc);
+
+-- The chat log.
+create table events (
+    session uuid not null references sessions on delete cascade,
+    seq     bigint not null,
+    time    timestamptz not null,
+    turn    int,
+    type    text not null,
+    data    json not null,
+    primary key (session, seq)
+);
+
+-- What is in progress right now.
+create table drafts (
+    session uuid primary key references sessions on delete cascade,
+    items   json not null
+);
+
+-- What waits for the runner. Rows stay, so a prompt that is sent again is recognised.
+create table inbox (
+    id        bigint generated always as identity primary key,
+    session   uuid not null references sessions on delete cascade,
+    kind      text not null,
+    state     text not null default 'waiting', -- waiting, done, withdrawn
+    prompt_id uuid,
+    item      json not null,
+    unique (session, prompt_id)
+);
+create index on inbox (session, id) where state = 'waiting';
+
+-- What an agent reports about its login.
+create table logins (
+    owner      text not null,
+    agent      text not null,
+    account    json not null,
+    updated_at timestamptz not null,
+    primary key (owner, agent)
+);
