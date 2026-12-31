@@ -1,0 +1,128 @@
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+<div class="chat" @ref="_box">
+    <div class="col" role="log" aria-live="off" aria-label="Conversation">
+        @if (Log.HasOlder && OnOlder.HasDelegate)
+        {
+            <button type="button" class="link older" @onclick="LoadOlderAsync">Earlier messages</button>
+        }
+        @foreach (var turn in _turns)
+        {
+            <Turn @key="turn.Key" Of="turn" />
+        }
+        @ChildContent
+    </div>
+    @if (!_isAtEnd)
+    {
+        <button type="button" class="to-end" aria-label="To the newest message" @onclick="ToEndAsync"><Icon Name="down" /></button>
+    }
+</div>
+
+@code {
+    private readonly ChatTurns _sorter = new();
+    private IReadOnlyList<ChatTurn> _turns = [];
+    private IReadOnlyList<ChatItem>? _shown;
+    private ElementReference _box;
+    private DotNetObjectReference<ChatView>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _scroll;
+    private bool _isAtEnd = true;
+    private bool _isLoading;
+
+    [Parameter, EditorRequired] public required ChatLog Log { get; set; }
+
+    /// <summary>Loads what comes before the oldest entry into the log. Called when somebody scrolls there.</summary>
+    [Parameter] public EventCallback OnOlder { get; set; }
+
+    /// <summary>Shown after the conversation.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Log.Items))
+            return;
+        _shown = Log.Items;
+        _turns = _sorter.From(Log.Items);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        try
+        {
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/CloudAgent.Chat/chat.js");
+            _scroll = await _module.InvokeAsync<IJSObjectReference>("follow", _box, _self);
+        }
+        catch (JSException)
+        {
+            // Everything can still be read, only the view doesn't follow.
+        }
+    }
+
+    [JSInvokable]
+    public void OnAtEnd(bool isAtEnd)
+    {
+        _isAtEnd = isAtEnd;
+        StateHasChanged();
+    }
+
+    /// <returns>False when there is nothing older.</returns>
+    [JSInvokable]
+    public async Task<bool> OnTop()
+    {
+        if (Log.HasOlder && OnOlder.HasDelegate)
+            await LoadOlderAsync();
+        return Log.HasOlder && OnOlder.HasDelegate;
+    }
+
+    private async Task LoadOlderAsync()
+    {
+        if (_isLoading)
+            return;
+        _isLoading = true;
+        try
+        {
+            await OnOlder.InvokeAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private Task ToEndAsync() => CallAsync("toEnd");
+
+    private async Task CallAsync(string what)
+    {
+        if (_scroll is null)
+            return;
+        try
+        {
+            await _scroll.InvokeVoidAsync(what);
+        }
+        catch (JSException)
+        {
+            // Only comfort.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await CallAsync("stop");
+            if (_scroll is not null)
+                await _scroll.DisposeAsync();
+            if (_module is not null)
+                await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone already.
+        }
+        _self?.Dispose();
+    }
+}

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gallery</title>
+    <base href="/" />
+    <link rel="stylesheet" href="_content/CloudAgent.Chat/chat.css" />
+    <link rel="icon" href="data:," />
+    <style>
+        .chat { height: auto; overflow: visible; }
+        .sample > h2 { font-size: 13px; color: var(--muted); padding: 8px 24px; border-block: 1px solid var(--border); background: var(--alt); }
+        .long .chat { height: 100dvh; overflow-y: auto; }
+    </style>
+    <ImportMap />
+</head>
+<body>
+    <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

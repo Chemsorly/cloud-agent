@@ -1,0 +1,59 @@
+@if (Of.Prompt is { Data: TurnStarted { Prompt: var prompt } })
+{
+    <PromptText Of="prompt" />
+}
+@if (Of.Work.Count > 0)
+{
+    <div class="steps">
+        <Fold>
+            <Line>
+                <Icon Name="tool" />
+                <span class="what">@Words.Of(Of.Work)</span>
+                <span class="end num">@Words.Of(Until(Of.Work[^1]) - (Of.Prompt?.Since ?? Since(Of.Work[0])))</span>
+            </Line>
+            <Inside>
+                <div class="inner">@Show(Of.Work)</div>
+            </Inside>
+        </Fold>
+    </div>
+}
+@Show(Of.Parts)
+
+@code {
+    [Parameter, EditorRequired] public required ChatTurn Of { get; set; }
+
+    private ChatTurn? _drawn;
+
+    protected override bool ShouldRender()
+    {
+        var isNew = !ReferenceEquals(_drawn, Of);
+        _drawn = Of;
+        return isNew;
+    }
+
+    private RenderFragment Show(IReadOnlyList<TurnPart> parts) => __builder =>
+    {
+        foreach (var part in parts)
+        {
+            switch (part)
+            {
+                case TextPart { Item: { Data: AgentText text } item }:
+                    <MarkdownText @key="part.Key" Text="@text.Text" IsDraft="item.IsDraft" />
+                    break;
+                case StepsPart steps:
+                    <Steps @key="part.Key" List="steps.Steps" />
+                    break;
+            }
+        }
+    };
+
+    private static DateTimeOffset Since(TurnPart part) => ItemsOf(part)[0].Since;
+    private static DateTimeOffset Until(TurnPart part) => ItemsOf(part)[^1].Until;
+
+    private static IReadOnlyList<ChatItem> ItemsOf(TurnPart part) => part switch
+    {
+        TextPart text => [text.Item],
+        AskingPart asking => [asking.Item],
+        _ => [.. ((StepsPart)part).Steps.Select(s => s.Item)]
+    };
+}

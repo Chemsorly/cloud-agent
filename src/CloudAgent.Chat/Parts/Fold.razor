@@ -1,0 +1,15 @@
+@* The inside is only built when somebody looks at it. That keeps long chats fast. *@
+<details @ontoggle="() => _isOpen = !_isOpen">
+    <summary>@Line</summary>
+    @if (_isOpen)
+    {
+        @Inside
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public required RenderFragment Line { get; set; }
+    [Parameter, EditorRequired] public required RenderFragment Inside { get; set; }
+
+    private bool _isOpen;
+}

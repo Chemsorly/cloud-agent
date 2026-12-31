@@ -31,13 +31,19 @@ public sealed class Api(HttpClient http, AppVersion version)
         response.EnsureSuccessStatusCode();
     }
 
-    /// <summary>Everything after <paramref name="after"/>, and then what is new, until the connection ends.</summary>
+    public async Task<EventPage> ReadBeforeAsync(Guid session, long before)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"{Routes.For(Routes.Events, session)}?before={before}", null);
+        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<EventPage>(ContractJson.Options))!;
+    }
+
+    /// <summary>Everything after <paramref name="after"/>, or the newest entries when that is 0, and then what is new, until the connection ends.</summary>
     public async IAsyncEnumerable<StreamPart> FollowAsync(
         Guid session, long after, [EnumeratorCancellation] CancellationToken ct)
     {
         using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
         silence.CancelAfter(Silence);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Routes.For(Routes.Stream, session)}?after={after}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, Routes.For(Routes.Stream, session) + (after > 0 ? $"?after={after}" : ""));
         request.SetBrowserResponseStreamingEnabled(true);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, silence.Token);
         version.Compare(response);

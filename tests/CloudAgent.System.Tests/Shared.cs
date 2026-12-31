@@ -29,6 +29,10 @@ internal static class Shared
         await Installation.StartAsync(await LazyPostgres.Value, withRunners, settings);
 }
 
+/// <summary>For tests that need so much of the machine that others beside them would get too slow.</summary>
+[CollectionDefinition(nameof(Alone), DisableParallelization = true)]
+public sealed class Alone;
+
 /// <summary>An installation for all tests of a class.</summary>
 public abstract class Fixture(bool withRunners, IReadOnlyDictionary<string, string>? settings = null) : IAsyncLifetime
 {

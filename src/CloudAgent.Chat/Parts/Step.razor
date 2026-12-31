@@ -1,0 +1,106 @@
+@using System.Text.Json
+@if (_hasInside)
+{
+    <Fold>
+        <Line>@Summary</Line>
+        <Inside>
+            @if (Of.Steps.Count > 0)
+            {
+                <div class="inner"><Steps List="Of.Steps" /></div>
+            }
+            @switch (Of.Item.Data)
+            {
+                case AgentThought thought:
+                    <div class="inner muted"><MarkdownText Text="@thought.Text" IsDraft="Of.Item.IsDraft" /></div>
+                    break;
+                case OtherMessage other:
+                    <pre class="out" tabindex="0">@Pretty(other.Message)</pre>
+                    break;
+                case ToolCall call:
+                    @if (ShowsInput(call))
+                    {
+                        <pre class="out" tabindex="0">@Pretty(call.Input!.Value)</pre>
+                    }
+                    @if (IsLong(call))
+                    {
+                        <pre class="out" tabindex="0">@call.Title</pre>
+                    }
+                    @foreach (var diff in call.Diffs ?? [])
+                    {
+                        <Diff Of="diff" ShowsPath="call.Diffs!.Count > 1" />
+                    }
+                    @if (!string.IsNullOrWhiteSpace(call.Output))
+                    {
+                        <pre class="out" tabindex="0">@call.Output</pre>
+                    }
+                    @if (call.OutputCut == true)
+                    {
+                        <p class="cut">The output was longer. The agent has seen all of it.</p>
+                    }
+                    break;
+            }
+        </Inside>
+    </Fold>
+}
+else
+{
+    <div class="line">@Summary</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public required ChatStep Of { get; set; }
+
+    private bool _hasInside;
+
+    private RenderFragment Summary => __builder =>
+    {
+        var (icon, verb, subject) = Of.Item.Data switch
+        {
+            ToolCall call => Words.Of(call),
+            AgentThought => ("thought", Of.Item.IsDraft ? "Thinking" : "Thought", null),
+            OtherMessage other => ("tool", other.Name, null),
+            var data => ("tool", data.Type, null)
+        };
+        <Icon Name="@icon" />
+        <span class="what">@verb @if (subject is not null) { <code>@subject.ReplaceLineEndings(" ")</code> }</span>
+        <span class="@($"end num {(IsBad ? "bad" : IsRunning ? "running" : "")}")">@End()</span>
+    };
+
+    private bool IsRunning => Of.Item.Data is ToolCall { State: ToolState.Running } || Of.Item is { Data: AgentThought, IsDraft: true };
+    private bool IsBad => Of.Item.Data is ToolCall { State: ToolState.Failed or ToolState.Interrupted };
+
+    protected override void OnParametersSet() => _hasInside = Of.Steps.Count > 0 || Of.Item.Data switch
+    {
+        ToolCall call => !string.IsNullOrWhiteSpace(call.Output) || call.Diffs is { Count: > 0 } || ShowsInput(call) || IsLong(call),
+        AgentThought or OtherMessage => true,
+        _ => false
+    };
+
+    private RenderFragment End() => __builder =>
+    {
+        if (IsRunning)
+        {
+            <RunningClock Since="Of.Item.Since" />
+        }
+        else if (Of.Item.Data is ToolCall call)
+        {
+            var diffs = (call.Diffs ?? []).SelectMany(d => LineDiff.Of(d.OldText, d.NewText, d.Line)).ToList();
+            var (added, removed) = (diffs.Count(l => l.Change == LineChange.Added), diffs.Count(l => l.Change == LineChange.Removed));
+            @(Words.Of(call.State)
+              ?? (added + removed > 0 ? $"+{added}{(removed > 0 ? $" −{removed}" : "")}" : Words.Of(Of.Item.Until - Of.Item.Since)))
+        }
+    };
+
+    /// <summary>What we know nothing about at least shows what it was asked to do.</summary>
+    private static bool ShowsInput(ToolCall call) =>
+        call.Kind is ToolKind.Mcp or ToolKind.Other && call.Input is { ValueKind: JsonValueKind.Object } input && input.EnumerateObject().Any();
+
+    private static bool IsLong(ToolCall call) => call.Kind == ToolKind.Command && (call.Title.Length > 60 || call.Title.Contains('\n'));
+
+    private static string Pretty(JsonElement json) => JsonSerializer.Serialize(json, Indented);
+
+    private static readonly JsonSerializerOptions Indented = new()
+    {
+        WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+}

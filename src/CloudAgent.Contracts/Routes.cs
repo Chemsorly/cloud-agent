@@ -13,11 +13,15 @@ public static partial class Routes
     /// <summary>GET: <see cref="SessionList"/>. POST: <see cref="NewSession"/>, answered with <see cref="SessionInfo"/>.</summary>
     public const string Sessions = "/api/sessions";
     /// <summary>
-    /// GET, server-sent events: a <see cref="StreamPart"/> with everything after <c>?after=N</c>, then one with every change. An
+    /// GET, server-sent events: a <see cref="StreamPart"/> with everything after <c>?after=N</c>, then one with every change.
+    /// Without N it begins with the newest entries, and older ones come from <see cref="Events"/>. An
     /// empty one is only a sign of life.
     /// </summary>
     public const string Stream = "/api/sessions/{session}/stream";
     /// <summary>POST: <see cref="Contracts.Prompt"/>.</summary>
+    /// <summary>GET, an <see cref="EventPage"/>: the newest entries before <c>?before=N</c>.</summary>
+    public const string Events = "/api/sessions/{session}/events";
+
     public const string Prompts = "/api/sessions/{session}/prompts";
     /// <summary>DELETE: withdraws it. 409 when the agent has started it.</summary>
     public const string Prompt = "/api/sessions/{session}/prompts/{prompt}";

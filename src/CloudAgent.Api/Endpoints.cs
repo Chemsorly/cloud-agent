@@ -18,7 +18,11 @@ internal static class Endpoints
 
         browser.MapGet(Routes.Stream, async (
                 Guid session, long? after, Owner owner, SessionStream stream, CancellationToken ct) =>
-            await stream.OpenAsync(owner, session, after ?? 0, ct) ?? Results.NotFound());
+            await stream.OpenAsync(owner, session, after, ct) ?? Results.NotFound());
+
+        browser.MapGet(Routes.Events, async (
+                Guid session, long before, Owner owner, SessionStream stream, CancellationToken ct) =>
+            await stream.ReadBeforeAsync(owner, session, before, ct) is { } page ? Results.Ok(page) : Results.NotFound());
 
         browser.MapPost(Routes.Prompts, async (
                 Guid session, Owner owner, Prompt prompt, SessionStore store, CancellationToken ct) =>

@@ -12,8 +12,7 @@ public sealed class TroubleTests(Complete fixture) : IClassFixture<Complete>
     public async Task A_lost_runner_in_the_middle_of_a_turn_keeps_what_was_there(string what, TurnEnd reason)
     {
         var session = await _system.NewSessionAsync("count 1000 50");
-        await _system.UntilStateAsync(session, SessionState.Working);
-        await Task.Delay(1000);
+        await _system.UntilWrittenAsync(session, "0 1 2 3 4 5 ");
 
         if (what == "node")
             _system.Cluster.Lose(session.Id);

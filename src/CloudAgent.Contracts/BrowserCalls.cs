@@ -31,6 +31,9 @@ public enum SessionState
     WaitingForYou
 }
 
+/// <param name="Events">Oldest first. Empty when there are no more.</param>
+public sealed record EventPage(IReadOnlyList<SessionEvent> Events);
+
 /// <summary>
 /// What a browser gets from <see cref="Routes.Stream"/>, as server-sent events. All of one message belongs together: a text that is
 /// finished leaves the draft in the same message in which it arrives as an entry.

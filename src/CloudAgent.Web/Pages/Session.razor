@@ -11,12 +11,7 @@
 else if (_feed is not null)
 {
     <p role="status">@(_feed.IsConnected ? _feed.Session?.State : "Connecting…")</p>
-    <main>
-        @foreach (var item in _feed.Log.Items)
-        {
-            <p @key="item.Key" class="@item.Data.Type">@Text(item.Data)</p>
-        }
-    </main>
+    <ChatView Log="_feed.Log" OnOlder="_feed.LoadOlderAsync" />
     @foreach (var prompt in _feed.Session?.Waiting ?? [])
     {
         <p @key="prompt.Id" class="waiting">@prompt.Text</p>
@@ -50,15 +45,4 @@ else if (_feed is not null)
         await Api.SendPromptAsync(Id, new Prompt(Guid.NewGuid(), _text));
         _text = "";
     }
-
-    private static string Text(EventData data) => data switch
-    {
-        TurnStarted started => started.Prompt.Text,
-        AgentText text => text.Text,
-        AgentThought thought => thought.Text,
-        ToolCall call => $"{call.Title}: {call.State}",
-        Asking asking => $"{asking.Text} {asking.State}",
-        TurnEnded ended => $"{ended.Reason} {ended.Detail}",
-        _ => data.Type
-    };
 }

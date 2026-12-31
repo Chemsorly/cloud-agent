@@ -1,0 +1,12 @@
+<div class="me">
+    <div class="own">@Of.Text</div>
+    @foreach (var file in Of.Files ?? [])
+    {
+        <span class="file"><Icon Name="file" />@file.Name</span>
+    }
+</div>
+
+@code {
+    /// <summary>As it was typed, without Markdown: what looks like a heading may be a comment.</summary>
+    [Parameter, EditorRequired] public required Prompt Of { get; set; }
+}

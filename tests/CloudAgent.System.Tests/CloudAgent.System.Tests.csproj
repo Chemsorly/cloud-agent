@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CloudAgent.TestHost/CloudAgent.TestHost.csproj" />
+    <ProjectReference Include="../CloudAgent.Gallery/CloudAgent.Gallery.csproj" Aliases="Gallery" />
   </ItemGroup>
 </Project>
