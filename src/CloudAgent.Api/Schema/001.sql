@@ -64,11 +64,18 @@ create table inbox (
 );
 create index on inbox (session, id) where state = 'waiting';
 
+-- Instructions, MCP servers and variables of a person. Values in it are encrypted.
+create table settings (
+    owner text primary key,
+    value json not null
+);
+
 -- What an agent reports about its login.
 create table logins (
     owner      text not null,
     agent      text not null,
-    account    json not null,
+    account    jsonb not null,
     updated_at timestamptz not null,
+    limits_at  timestamptz,
     primary key (owner, agent)
 );

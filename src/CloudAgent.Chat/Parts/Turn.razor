@@ -46,7 +46,8 @@
     protected override bool ShouldRender()
     {
         var now = (Of, EndActions is not null, New, Before);
-        var isNew = _drawn != now;
+        // The actions can say something that isn't in the log, for example when a limit resets.
+        var isNew = _drawn != now || (EndActions is not null && Of.End is not null);
         _drawn = now;
         _hasLine = false;
         return isNew;

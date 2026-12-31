@@ -116,6 +116,25 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         }
     }
 
+    public async Task<UserSettings> ReadSettingsAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, Routes.Settings, null);
+        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<UserSettings>(ContractJson.Options))!;
+    }
+
+    /// <returns>A text when something is wrong.</returns>
+    public async Task<string?> StoreSettingsAsync(UserSettings settings)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.Settings, settings);
+        return await ProblemAsync(response);
+    }
+
+    public async Task SignOutAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.SignOut, null);
+        response.EnsureSuccessStatusCode();
+    }
+
     private static async Task<string?> ProblemAsync(HttpResponseMessage response)
     {
         if (response.StatusCode == HttpStatusCode.BadRequest)

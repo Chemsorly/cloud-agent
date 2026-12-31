@@ -1,0 +1,62 @@
+@inject SessionListFeed Feed
+@implements IDisposable
+
+@if (Feed.Offer is { } offer)
+{
+    <section class="lims" aria-label="Limits of the subscriptions">
+        @foreach (var agent in offer.Agents)
+        {
+            <div class="lim" @key="agent.Id">
+                <b><AgentMark Agent="@agent.Id" />@SessionWords.AgentName(agent.Id)</b>
+                @if (agent.Account?.Limits is { Count: > 0 } limits)
+                {
+                    foreach (var limit in limits)
+                    {
+                        // After its reset nobody knows, until the agent runs again.
+                        var isKnown = limit.ResetsAt is null || limit.ResetsAt > DateTimeOffset.UtcNow;
+                        <div class="@(isKnown && limit.UsedPercent >= 90 ? "full" : null)">
+                            <span><span>@SessionWords.LimitName(limit)</span><span class="num">@(isKnown ? $"{limit.UsedPercent:0} %" : "–")</span></span>
+                            <progress max="100" value="@(isKnown ? (int)limit.UsedPercent : 0)" aria-label="@SessionWords.LimitName(limit)"></progress>
+                            @if (limit.ResetsAt is { } reset)
+                            {
+                                <small>@(isKnown ? "resets" : "was reset") @SessionWords.Moment(reset, DateTimeOffset.UtcNow)</small>
+                            }
+                        </div>
+                    }
+                    if (agent.LimitsAt is { } time && DateTimeOffset.UtcNow - time > Old)
+                    {
+                        <small class="old">As of @SessionWords.Moment(time, DateTimeOffset.UtcNow). New values come with the next turn.</small>
+                    }
+                }
+                else
+                {
+                    <small class="old">@(agent.Account is null ? "Known after the first session" : "Reports no limits")</small>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private static readonly TimeSpan Old = TimeSpan.FromHours(1);
+
+    private readonly PeriodicTimer _clock = new(TimeSpan.FromMinutes(1));
+
+    protected override void OnInitialized()
+    {
+        Feed.Changed += StateHasChanged;
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        while (await _clock.WaitForNextTickAsync())
+            StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        Feed.Changed -= StateHasChanged;
+        _clock.Dispose();
+    }
+}

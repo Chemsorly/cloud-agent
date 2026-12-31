@@ -40,8 +40,8 @@ public sealed record Offer(IReadOnlyList<AgentInfo> Agents, Machine Default, Mac
 
 /// <param name="Id">For example <c>claude</c>.</param>
 /// <param name="Account">What the agent last said about its login. Null before the first session.</param>
-/// <param name="Updated">How old that is.</param>
-public sealed record AgentInfo(string Id, Account? Account = null, DateTimeOffset? Updated = null);
+/// <param name="LimitsAt">When the limits had their values.</param>
+public sealed record AgentInfo(string Id, Account? Account = null, DateTimeOffset? LimitsAt = null);
 
 public enum SessionState
 {

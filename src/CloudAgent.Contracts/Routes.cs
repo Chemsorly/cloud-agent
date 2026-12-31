@@ -18,6 +18,12 @@ public static partial class Routes
     /// <summary>GET, a page: signs in and comes back to the path in <c>?to=</c>. <c>?again=true</c> asks for the password anew.</summary>
     public const string Login = "/login";
 
+    /// <summary>GET and PUT <see cref="UserSettings"/>. 400 with a text when something is wrong.</summary>
+    public const string Settings = "/api/settings";
+
+    /// <summary>POST: forgets the login of this browser.</summary>
+    public const string SignOut = "/api/sign-out";
+
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 

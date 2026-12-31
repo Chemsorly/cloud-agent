@@ -11,6 +11,7 @@ internal sealed class Worker(
     : BackgroundService
 {
     private const long RawMessages = 20_000_000;
+    private const int ShortestSecret = 8;
     private static readonly TimeSpan LookAnyway = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(20);
@@ -65,13 +66,22 @@ internal sealed class Worker(
         var startId = Guid.NewGuid();
         var session = await api.StartAsync(new RunnerStart(startId, "1", Architecture), stopping);
         var mapping = AgentMapping.For(session.Agent);
+        var user = session.Settings ?? UserSettings.Empty;
         mapping.WriteSettings(settings.Home);
-        string[] secrets = [settings.Key, .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable).OfType<string>()];
+        mapping.WriteRules(settings.Home,
+            EnvironmentText.For(session, settings, RuntimeInformation.OSDescription, Architecture, TimeZoneInfo.Local.Id), user.Instructions);
+        // The longest first, in case one is a part of another. Short values would hide harmless text.
+        string[] secrets =
+        [
+            .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable)
+                .Concat(user.Variables.Concat(user.Servers.SelectMany(s => s.Values ?? [])).Select(v => v.Value))
+                .Append(settings.Key).OfType<string>().Where(s => s.Length >= ShortestSecret).OrderByDescending(s => s.Length)
+        ];
 
         var chat = new Chat(mapping, time);
         var sender = new Sender(api, chat, startId, secrets);
         using var recorder = new AcpRecorder(Path.Combine(settings.Own, "acp.jsonl"), secrets, time, RawMessages);
-        await using var agent = new AgentSession(settings, mapping, chat, recorder, loggers.CreateLogger<AgentSession>());
+        await using var agent = new AgentSession(settings, mapping, user, chat, recorder, loggers.CreateLogger<AgentSession>());
         agent.ChooseModel(session.Model);
 
         // Goes on after "stopping": the last entries are still to be sent.

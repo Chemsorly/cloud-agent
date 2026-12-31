@@ -77,6 +77,19 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
         await Expect(page.GetByLabel("Password", new() { Exact = true })).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task Signing_out_ends_the_login_of_this_browser()
+    {
+        var page = await OpenAsync("/settings", "alice");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await Expect(page.GetByText("You are signed out")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        Assert.Equal(401, (await page.APIRequest.GetAsync($"{_system.Address}{Routes.Sessions}")).Status);
+
+        // The login server still knows the browser, and has to ask all the same.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Sign in" }).ClickAsync();
+        await Expect(page.GetByLabel("Password", new() { Exact = true })).ToBeVisibleAsync();
+    }
+
     [Theory, InlineData("//example.com"), InlineData("/\\example.com"), InlineData("https://example.com"), InlineData("")]
     public async Task The_login_never_leads_to_another_site(string to)
     {

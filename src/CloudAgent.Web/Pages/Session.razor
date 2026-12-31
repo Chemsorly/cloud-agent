@@ -209,6 +209,11 @@ else
             {
                 <button type="button" class="btn" @onclick="OpenMachine">Give it more memory</button>
             }
+            @if (end.Reason == TurnEnd.LimitReached
+                && Feed.Offer?.Agents.FirstOrDefault(a => a.Id == _feed.Session?.Agent)?.Reset(DateTimeOffset.UtcNow) is { } reset)
+            {
+                <span class="muted">It can be used again: @SessionWords.Moment(reset, DateTimeOffset.UtcNow)</span>
+            }
         </text>;
 
     private RenderFragment<ChatTurn> DownloadOfSummary => turn =>

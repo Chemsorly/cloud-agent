@@ -29,6 +29,13 @@ internal static class Endpoints
                 ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
                 : Answer(outcome));
 
+        browser.MapGet(Routes.Settings, (Owner owner, SettingsStore store, CancellationToken ct) => store.ForBrowserAsync(owner, ct));
+
+        browser.MapPut(Routes.Settings, async (Owner owner, UserSettings settings, SettingsStore store, CancellationToken ct) =>
+            settings is not { Instructions: not null, Servers: not null, Variables: not null } ? Results.BadRequest()
+            : await store.StoreAsync(owner, settings, ct) is { } problem ? Results.Text(problem, statusCode: StatusCodes.Status400BadRequest)
+            : Results.NoContent());
+
         browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
             TypedResults.ServerSentEvents(stream.FollowAsync(owner, context.EndsWithLogin(ct).Token)));
 

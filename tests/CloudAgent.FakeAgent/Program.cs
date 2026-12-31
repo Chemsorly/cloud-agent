@@ -12,6 +12,7 @@ var cancelled = new ConcurrentDictionary<string, TaskCompletionSource>();
 var nextId = 0;
 var model = "small";
 var effort = "low";
+var servers = "";
 var version = args.Contains("--v2") ? 2 : 1;
 
 Console.Error.WriteLine("fake agent started");
@@ -57,6 +58,7 @@ async Task HandleAsync(JsonNode message)
                 """);
             break;
         case "session/new":
+            servers = p["mcpServers"]!.ToJsonString();
             Reply(message, $$"""{"sessionId":"s1","configOptions":{{Options()}}}""");
             break;
         case "session/load":
@@ -159,6 +161,13 @@ async Task PromptAsync(JsonNode message, string what)
             break;
         case "secret":
             Say(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") ?? "nothing");
+            break;
+        case "setup":
+            // Backwards, because the runner hides values it knows.
+            Say(string.Concat($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}".Reverse()));
+            break;
+        case "leak":
+            Say($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}");
             break;
         case "spy":
             Say(string.Join('\n', Spy()));

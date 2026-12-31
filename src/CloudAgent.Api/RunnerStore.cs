@@ -4,7 +4,7 @@ using Npgsql;
 namespace CloudAgent.Api;
 
 /// <summary>What the runner reports, and what it gets to do. The runner has shown the key of the session.</summary>
-internal sealed class RunnerStore(NpgsqlDataSource database)
+internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore settings)
 {
     /// <returns><see cref="Outcome.Conflict"/> when the pod is about to be deleted.</returns>
     public async Task<(Outcome, RunnerSession?)> StartAsync(Guid id, RunnerStart start, CancellationToken ct)
@@ -27,7 +27,8 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
             await session.SaveAsync(ct);
         }
         return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
-            session.Model is { } model ? new ModelChoice(model, session.Effort) : null));
+            session.Model is { } model ? new ModelChoice(model, session.Effort) : null,
+            await settings.ForRunnerAsync(session.Connection, session.Owner, ct)));
     }
 
     /// <returns><see cref="Outcome.Conflict"/> when another start of the runner has taken over.</returns>
@@ -119,13 +120,23 @@ internal sealed class RunnerStore(NpgsqlDataSource database)
                 session.Effort = change.Effort ?? session.Effort;
                 break;
 
-            case Account:
+            case Account account:
+                // What a new pod doesn't know yet must not wipe what another one has found out.
                 await session.Connection.ExecuteAsync(
                     """
-                    insert into logins (owner, agent, account, updated_at) values ($1, $2, $3::json, $4)
-                    on conflict (owner, agent) do update set account = excluded.account, updated_at = excluded.updated_at
+                    insert into logins (owner, agent, account, updated_at, limits_at)
+                    values ($1, $2, jsonb_strip_nulls($3::jsonb), $4, case when $5 then $4 end)
+                    on conflict (owner, agent) do update set
+                        account = logins.account || case when $6 then excluded.account else excluded.account - 'login' end,
+                        updated_at = excluded.updated_at,
+                        limits_at = case when $5 and excluded.account->'limits' is distinct from logins.account->'limits'
+                            then excluded.updated_at else logins.limits_at end
                     where logins.updated_at <= excluded.updated_at
-                    """, [session.Owner, session.Agent, entry.Data.GetRawText(), entry.Time.ToUniversalTime()], ct);
+                    """,
+                    [
+                        session.Owner, session.Agent, entry.Data.GetRawText(), entry.Time.ToUniversalTime(), account.Limits is not null,
+                        account.Login != LoginState.Unknown
+                    ], ct);
                 return true;
         }
 

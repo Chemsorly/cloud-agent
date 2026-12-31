@@ -15,6 +15,7 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(settings.Postgres));
 builder.Services.AddSingleton<SessionKeys>();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<SessionStream>();
 builder.Services.AddSingleton<SessionListStream>();
 builder.Services.AddSingleton<RunnerStore>();

@@ -100,7 +100,10 @@ internal static class Login
     }
 
     /// <summary>Calls get a plain 401. Only this address leads to the login server.</summary>
-    public static void MapLogin(this WebApplication app) =>
+    public static void MapLogin(this WebApplication app)
+    {
+        app.MapPost(Routes.SignOut, (HttpContext context) => context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme))
+            .WithMetadata(new CallerMetadata(Caller.Browser));
         app.MapGet(Routes.Login, async (HttpContext context, string? to, bool? again) =>
         {
             var properties = new AuthenticationProperties
@@ -120,6 +123,7 @@ internal static class Login
                 Fail(context, ex);
             }
         }).WithMetadata(new CallerMetadata(Caller.Anyone));
+    }
 
     /// <summary>When the login of this request ends, if nobody uses it any more.</summary>
     public static CancellationTokenSource EndsWithLogin(this HttpContext context, CancellationToken ct)

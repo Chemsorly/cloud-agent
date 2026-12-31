@@ -99,6 +99,25 @@ public static class SessionWords
         };
     }
 
+    /// <summary>For example "14:05", "Fri 14:05" or "3 Jan 14:05", for the past and the future.</summary>
+    public static string Moment(DateTimeOffset time, DateTimeOffset now)
+    {
+        var (then, days) = (time.ToLocalTime(), Math.Abs((time.ToLocalTime().Date - now.ToLocalTime().Date).Days));
+        return then.ToString(days == 0 ? "HH:mm" : days < 7 ? "ddd HH:mm" : "d MMM HH:mm", English);
+    }
+
+    public static string LimitName(AccountLimit limit) => limit.Id switch
+    {
+        "five_hour" => "5 hours",
+        "seven_day" => "7 days",
+        _ => limit.Label
+    };
+
+    /// <summary>When a used-up subscription can be used again, as far as it is known.</summary>
+    public static DateTimeOffset? Reset(this AgentInfo agent, DateTimeOffset now) =>
+        agent.Account?.Limits?.Where(l => l.ResetsAt > now).OrderByDescending(l => l.UsedPercent).ThenByDescending(l => l.ResetsAt)
+            .FirstOrDefault(l => l.UsedPercent >= 99)?.ResetsAt;
+
     public static string AgentName(string agent) => agent switch
     {
         "claude" => "Claude",

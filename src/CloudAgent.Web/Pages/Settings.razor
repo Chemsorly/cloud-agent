@@ -1,0 +1,228 @@
+@page "/settings"
+@inject Api Api
+@inject NavigationManager Navigation
+
+<PageTitle>Settings</PageTitle>
+<Header Title="Settings" />
+<div class="scroll">
+    <div class="page settings">
+        <div>
+            <h2>Settings</h2>
+            <p class="muted">For all your sessions. A session gets changes at its next start.</p>
+        </div>
+        @if (_problem is not null)
+        {
+            <Note Kind="bad" Title="That didn't work" Text="@_problem" />
+        }
+        @if (_stored is not null)
+        {
+            <section>
+                <h3>Instructions</h3>
+                <p class="muted">Every agent reads this first. What it needs to know about its machine is added automatically.</p>
+                <textarea class="field" rows="8" aria-label="Instructions" @bind="_instructions" @bind:event="oninput"></textarea>
+                <div class="acts">
+                    <button type="button" class="btn primary" disabled="@(_instructions == _stored.Instructions)" @onclick="() => StoreAsync(_stored with { Instructions = _instructions })">Save instructions</button>
+                </div>
+            </section>
+            <section>
+                <h3>MCP servers</h3>
+                @if (_stored.Servers.Count > 0)
+                {
+                    <ul class="items">
+                        @foreach (var server in _stored.Servers)
+                        {
+                            <li @key="server.Name">
+                                <div><b>@server.Name</b><small>@server.Target</small></div>
+                                <button type="button" class="icon" title="Change" aria-label="Change @server.Name" @onclick="() => _server = new ServerEdit(server)"><Icon Name="pen" /></button>
+                                <button type="button" class="icon" title="Remove" aria-label="Remove @server.Name" @onclick="() => StoreAsync(_stored with { Servers = [.. _stored.Servers.Where(s => s != server)] })"><Icon Name="close" /></button>
+                            </li>
+                        }
+                    </ul>
+                }
+                <div><button type="button" class="btn" @onclick="() => _server = new ServerEdit(null)"><Icon Name="plus" />Add server</button></div>
+            </section>
+            <section>
+                <h3>Variables</h3>
+                <p class="muted">Agents can read these. Give tokens only the rights an agent may use.</p>
+                @if (_stored.Variables.Count > 0)
+                {
+                    <ul class="items">
+                        @foreach (var variable in _stored.Variables)
+                        {
+                            <li @key="variable.Name">
+                                <div><b><code>@variable.Name</code></b><span class="muted">Set on @(variable.SetAt?.ToLocalTime().ToString("d MMM yyyy")), not shown again</span></div>
+                                <button type="button" class="btn" aria-label="Replace @variable.Name" @onclick="() => _variable = new ValueEdit { Name = variable.Name, IsStored = true }">Replace</button>
+                                <button type="button" class="icon" title="Remove" aria-label="Remove @variable.Name" @onclick="() => StoreAsync(_stored with { Variables = [.. _stored.Variables.Where(v => v != variable)] })"><Icon Name="close" /></button>
+                            </li>
+                        }
+                    </ul>
+                }
+                <div><button type="button" class="btn" @onclick="() => _variable = new ValueEdit()"><Icon Name="plus" />Add variable</button></div>
+            </section>
+            <section>
+                <div><button type="button" class="btn" @onclick="SignOutAsync">Sign out</button></div>
+            </section>
+        }
+    </div>
+</div>
+@if (_variable is { } edited)
+{
+    <Dialog Title="@(edited.IsStored ? $"Replace {edited.Name}" : "Add variable")" OnSave="StoreVariableAsync" OnClose="Close"
+            CanSave="edited is { Name.Length: > 0, Value.Length: > 0 }">
+        @if (!edited.IsStored)
+        {
+            <label class="lab">Name
+                <input class="field" placeholder="GH_TOKEN" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="edited.Name" @bind:event="oninput" /></label>
+        }
+        <label class="lab">Value
+            <textarea class="field" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="edited.Value" @bind:event="oninput"></textarea></label>
+        <p class="muted">It is stored encrypted. In chats it is hidden if it has at least 8 characters.</p>
+        @if (_dialogProblem is not null)
+        {
+            <p class="problem" role="alert">@_dialogProblem</p>
+        }
+    </Dialog>
+}
+@if (_server is { } draft)
+{
+    var isCommand = draft.Transport == McpTransport.Stdio;
+    <Dialog Title="@(draft.Before is null ? "Add server" : $"Change {draft.Before.Name}")" OnSave="StoreServerAsync" OnClose="Close"
+            CanSave="draft is { Name.Length: > 0, Target.Length: > 0 }">
+        <label class="lab">Name
+            <input class="field" placeholder="github" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="draft.Name" @bind:event="oninput" /></label>
+        <label class="lab">Kind
+            <select class="field" @bind="draft.Transport">
+                <option value="@McpTransport.Http">Address (HTTP)</option>
+                <option value="@McpTransport.Sse">Address (SSE, older servers)</option>
+                <option value="@McpTransport.Stdio">Command in the session</option>
+            </select></label>
+        <label class="lab">@(isCommand ? "Command" : "Address")
+            <input class="field" placeholder="@(isCommand ? "npx -y @upstash/context7-mcp" : "https://example.com/mcp")" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="draft.Target" @bind:event="oninput" /></label>
+        <fieldset class="lab">
+            <legend>@(isCommand ? "Variables only for this command" : "Headers, for example Authorization")</legend>
+            @foreach (var value in draft.Values)
+            {
+                <div class="value" @key="value">
+                    <input class="field" aria-label="Name of the value" placeholder="Name" autocomplete="off" autocapitalize="off" spellcheck="false" readonly="@value.IsStored" @bind="value.Name" @bind:event="oninput" />
+                    <input class="field" aria-label="Value" placeholder="@(value.IsStored ? "Stored, type to replace" : "Value")" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="value.Value" @bind:event="oninput" />
+                    <button type="button" class="icon" title="Remove" aria-label="Remove the value" @onclick="() => draft.Values.Remove(value)"><Icon Name="close" /></button>
+                </div>
+            }
+            <div><button type="button" class="btn" @onclick="() => draft.Values.Add(new ValueEdit())"><Icon Name="plus" />@(isCommand ? "Add variable" : "Add header")</button></div>
+        </fieldset>
+        @if (_dialogProblem is not null)
+        {
+            <p class="problem" role="alert">@_dialogProblem</p>
+        }
+    </Dialog>
+}
+
+@code {
+    private const string Unreachable = "The server can't be reached. Nothing was changed.";
+
+    private UserSettings? _stored;
+    private string _instructions = "";
+    private string? _problem;
+
+    // The dialogs. Null: not open.
+    private ServerEdit? _server;
+    private ValueEdit? _variable;
+    private string? _dialogProblem;
+
+    protected override Task OnInitializedAsync() => ReadAsync(isFirst: true);
+
+    private async Task ReadAsync(bool isFirst = false)
+    {
+        try
+        {
+            _stored = await Api.ReadSettingsAsync();
+            if (isFirst)
+                _instructions = _stored.Instructions;
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The settings can't be loaded.";
+        }
+    }
+
+    private async Task StoreAsync(UserSettings settings) => _problem = await TryAsync(settings);
+
+    private async Task StoreVariableAsync()
+    {
+        var variable = new Variable(_variable!.Name.Trim(), _variable.Value);
+        IEnumerable<Variable> others = _variable.IsStored ? _stored!.Variables.Where(v => v.Name != variable.Name) : _stored!.Variables;
+        await CloseIfAsync(_stored with { Variables = [.. others, variable] });
+    }
+
+    private async Task StoreServerAsync()
+    {
+        var (before, now) = (_server!.Before, _server.ToServer());
+        await CloseIfAsync(_stored! with
+        {
+            Servers = before is null ? [.. _stored.Servers, now] : [.. _stored.Servers.Select(s => s == before ? now : s)]
+        });
+    }
+
+    private async Task CloseIfAsync(UserSettings settings)
+    {
+        _dialogProblem = await TryAsync(settings);
+        if (_dialogProblem is null)
+            Close();
+    }
+
+    private void Close() => (_server, _variable, _dialogProblem) = (null, null, null);
+
+    /// <returns>What is wrong.</returns>
+    private async Task<string?> TryAsync(UserSettings settings)
+    {
+        if (settings.Problem() is { } problem)
+            return problem;
+        try
+        {
+            if (await Api.StoreSettingsAsync(settings) is { } refused)
+                return refused;
+        }
+        catch (HttpRequestException)
+        {
+            return Unreachable;
+        }
+        await ReadAsync();
+        return null;
+    }
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.SignOutAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _problem = Unreachable;
+            return;
+        }
+        // Loads everything anew, so nothing of this person stays in memory.
+        Navigation.NavigateTo("signed-out", forceLoad: true);
+    }
+
+    private sealed class ValueEdit
+    {
+        public string Name { get; set; } = "";
+        public string Value { get; set; } = "";
+
+        /// <summary>The server has a value, and an empty one here leaves it.</summary>
+        public bool IsStored { get; init; }
+    }
+
+    private sealed class ServerEdit(McpServer? before)
+    {
+        public McpServer? Before => before;
+        public string Name { get; set; } = before?.Name ?? "";
+        public string Target { get; set; } = before?.Target ?? "";
+        public McpTransport Transport { get; set; } = before?.Transport ?? McpTransport.Http;
+        public List<ValueEdit> Values { get; } = [.. (before?.Values ?? []).Select(v => new ValueEdit { Name = v.Name, IsStored = true })];
+
+        public McpServer ToServer() => new(Name.Trim(), Transport, Target.Trim(),
+            [.. Values.Select(v => new Variable(v.Name.Trim(), v.Value.Length > 0 ? v.Value : null))]);
+    }
+}

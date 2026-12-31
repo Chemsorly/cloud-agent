@@ -9,7 +9,7 @@ namespace CloudAgent.Runner;
 
 /// <summary>The agent with its one session. It is started when it is needed, and again after it has crashed.</summary>
 internal sealed class AgentSession(
-    RunnerSettings settings, AgentMapping mapping, Chat chat, IAcpTrace trace, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
+    RunnerSettings settings, AgentMapping mapping, UserSettings user, Chat chat, IAcpTrace trace, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
 {
     private readonly SemaphoreSlim _starting = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<IReadOnlyList<FieldAnswer>?>> _questions = new();
@@ -34,7 +34,7 @@ internal sealed class AgentSession(
 
             var command = settings.Agent.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var client = AcpClient.Start(
-                new AcpLaunch(command[0], command[1..], settings.Workspace, new Dictionary<string, string?> { ["HOME"] = settings.Home }),
+                new AcpLaunch(command[0], command[1..], settings.Workspace, Variables()),
                 this, trace, line => logger.LogDebug("Agent: {Line}", line));
             try
             {
@@ -97,6 +97,32 @@ internal sealed class AgentSession(
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
+    private Dictionary<string, string?> Variables() =>
+        new(user.Variables.Select(v => KeyValuePair.Create(v.Name, v.Value))) { ["HOME"] = settings.Home };
+
+    /// <summary>In the form of ACP.</summary>
+    private JsonArray Servers()
+    {
+        static JsonArray ValuesOf(McpServer server) =>
+            [.. (server.Values ?? []).Select(v => new JsonObject { ["name"] = v.Name, ["value"] = v.Value })];
+
+        return [.. user.Servers.Select(server =>
+        {
+            if (server.Transport != McpTransport.Stdio)
+                return new JsonObject
+                {
+                    ["type"] = server.Transport == McpTransport.Sse ? "sse" : "http", ["name"] = server.Name, ["url"] = server.Target,
+                    ["headers"] = ValuesOf(server)
+                };
+            var command = CommandLine.Split(server.Target);
+            return new JsonObject
+            {
+                ["name"] = server.Name, ["command"] = command[0], ["args"] = new JsonArray([.. command.Skip(1).Select(a => (JsonNode)a)]),
+                ["env"] = ValuesOf(server)
+            };
+        })];
+    }
+
     private async Task<IReadOnlyList<FieldAnswer>?> AskAsync(Func<string, Asking> toAsking, CancellationToken ct)
     {
         var id = $"{Guid.NewGuid():N}";
@@ -120,7 +146,7 @@ internal sealed class AgentSession(
             chat.Mute(true);
             try
             {
-                _options = await client.LoadSessionAsync(_id, settings.Workspace, ct);
+                _options = await client.LoadSessionAsync(_id, settings.Workspace, Servers(), ct);
             }
             finally
             {
@@ -129,7 +155,7 @@ internal sealed class AgentSession(
         }
         else
         {
-            (_id, _options) = await client.NewSessionAsync(settings.Workspace, ct);
+            (_id, _options) = await client.NewSessionAsync(settings.Workspace, Servers(), ct);
             await File.WriteAllTextAsync(_idFile, _id, ct);
         }
         // A model that waits to be set is the truth, not the one the agent begins with.
