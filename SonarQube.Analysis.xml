@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings for .github/workflows/sonar.yml. The token isn't here, it comes from the secret SONAR_TOKEN. -->
+<SonarQubeAnalysisProperties xmlns="http://www.sonarsource.com/msbuild/integration/2015/1">
+
+  <!-- The job is red when the quality gate fails. -->
+  <Property Name="sonar.qualitygate.wait">true</Property>
+  <Property Name="sonar.cs.vscoveragexml.reportsPaths">coverage.xml</Property>
+
+  <!-- Not analysed:
+       - The helpers of the tests. They have no tests in them, so the scanner takes them for production code.
+       - The database schema. It is never changed afterwards, and there are no rules for Postgres. -->
+  <Property Name="sonar.exclusions">tests/CloudAgent.FakeAgent/**,tests/CloudAgent.Gallery/**,tests/CloudAgent.Local/**,tests/CloudAgent.TestHost/**,src/CloudAgent.Api/Schema/**</Property>
+
+  <!-- Recorded messages and samples for the tests, not code. -->
+  <Property Name="sonar.test.exclusions">tests/acp-messages/**,tests/**/Samples/**</Property>
+
+  <!-- Analysed, but without test coverage, because the tests that run this code can't measure it:
+       - Everything in the browser: the web app, the parts of the chat (*.razor) and the JavaScript. Tested by CloudAgent.System.Tests.
+       - What talks to Kubernetes. Tested by CloudAgent.Cluster.Tests, there it runs in the image.
+       - The protocol test. It needs a login and is run by hand.
+       A file that is only missing tests doesn't belong here. -->
+  <Property Name="sonar.coverage.exclusions">src/CloudAgent.Web/**,**/*.razor,**/*.js,src/CloudAgent.Controller/Program.cs,src/CloudAgent.Controller/Kubernetes/KubernetesCluster.cs,src/CloudAgent.Controller/Kubernetes/ActiveController.cs,src/CloudAgent.AcpProbe/**</Property>
+
+</SonarQubeAnalysisProperties>
