@@ -11,7 +11,7 @@ internal static class Shared
 {
     private static readonly Lazy<Task<string>> LazyPostgres = new(async () =>
     {
-        var container = new PostgreSqlBuilder("postgres:18-alpine").WithCommand("-c", "max_connections=400").Build();
+        var container = new PostgreSqlBuilder("postgres:19-alpine").WithCommand("-c", "max_connections=400").Build();
         await container.StartAsync();
         return container.GetConnectionString();
     });
