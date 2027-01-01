@@ -3,20 +3,14 @@
 
 /* Colours for everything, also outside of the chat. */
 :root {
-    color-scheme: light;
-    --bg: #F6F7F9; --surface: #FFF; --alt: #F0F2F5; --text: #0F1320; --muted: #59606E; --border: #E2E5EB; --field: #8A8F9C;
-    --accent: #0B6E69; --fill: #0B6E69; --on-fill: #FFF; --tint: #E1F2F0;
-    --ok: #137A3A; --bad: #C81E1E; --bad-bg: #FCEBEA; --warn: #99480A; --warn-bg: #FBF1E2; --add: #E4F5E9; --del: #FCEBEA;
+    color-scheme: light dark;
+    --bg: light-dark(#F6F7F9, #101017); --surface: light-dark(#FFF, #191A22); --alt: light-dark(#F0F2F5, #23242F); --text: light-dark(#0F1320, #E9EAF1); --muted: light-dark(#59606E, #A2A8B6); --border: light-dark(#E2E5EB, #2E303D); --field: light-dark(#8A8F9C, #6D7085);
+    --accent: light-dark(#0B6E69, #5CC9BF); --fill: light-dark(#0B6E69, #0F7C75); --on-fill: #FFF; --tint: light-dark(#E1F2F0, #15322F);
+    --ok: light-dark(#137A3A, #4FD08F); --bad: light-dark(#C81E1E, #F98B8B); --bad-bg: light-dark(#FCEBEA, #3A2024); --warn: light-dark(#99480A, #F3B95B); --warn-bg: light-dark(#FBF1E2, #352B1B); --add: light-dark(#E4F5E9, #173325); --del: light-dark(#FCEBEA, #3A2024);
     --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-        --bg: #101017; --surface: #191A22; --alt: #23242F; --text: #E9EAF1; --muted: #A2A8B6; --border: #2E303D; --field: #6D7085;
-        --accent: #5CC9BF; --fill: #0F7C75; --tint: #15322F;
-        --ok: #4FD08F; --bad: #F98B8B; --bad-bg: #3A2024; --warn: #F3B95B; --warn-bg: #352B1B; --add: #173325; --del: #3A2024;
-    }
-}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.55 Manrope, system-ui, sans-serif; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
