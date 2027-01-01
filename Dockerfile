@@ -40,7 +40,7 @@ FROM claude-$TARGETARCH AS claude
 # What every session has. All of it belongs to root, so the agent can't change it.
 FROM ubuntu:26.04 AS session
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 libicu78 ripgrep sudo && \
+    apt-get install -y --no-install-recommends ca-certificates curl g++ gcc git libatomic1 libc6-dev libicu78 make ripgrep sudo && \
     rm -rf /var/lib/apt/lists/* && \
     echo 'ubuntu ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ubuntu && chmod 440 /etc/sudoers.d/ubuntu && \
     install -d -o ubuntu -g ubuntu /drive
