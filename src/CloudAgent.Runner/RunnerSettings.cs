@@ -9,6 +9,7 @@ internal sealed record RunnerSettings(Guid Session, Uri Api, string Key, string 
 
     public string Home => Path.Combine(Drive, "home");
     public string Workspace => Path.Combine(Drive, "workspace");
+    public string Uploads => Path.Combine(Own, "uploads");
 
     /// <summary>Our own files. The agent could change them, so nothing here may matter for security.</summary>
     public string Own => Path.Combine(Drive, ".cloud-agent");

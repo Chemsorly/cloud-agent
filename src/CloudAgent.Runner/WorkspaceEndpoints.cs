@@ -36,5 +36,21 @@ internal static class WorkspaceEndpoints
             context.Features.GetRequiredFeature<IHttpBodyControlFeature>().AllowSynchronousIO = true;
             return workspace.IsFolder(path) ? Results.Stream(output => workspace.ZipAsync(path, output, ct)) : Results.NotFound();
         });
+
+        app.MapPut(Routes.WorkspaceFile, async (HttpContext context, Workspace workspace, string path, bool? replace) =>
+        {
+            // Otherwise the server refuses everything over 30 MB, before it is read.
+            context.Features.GetRequiredFeature<IHttpMaxRequestBodySizeFeature>().MaxRequestBodySize = null;
+            if (context.Request.ContentLength is not { } size)
+                return Results.StatusCode(StatusCodes.Status411LengthRequired);
+            // A broken connection throws here; finally in WriteAsync removes the half file.
+            return await workspace.WriteAsync(path, replace == true, size, context.Request.Body, context.RequestAborted) switch
+            {
+                Stored.Done => Results.NoContent(),
+                Stored.Exists => Results.StatusCode(StatusCodes.Status412PreconditionFailed),
+                Stored.DriveFull => Results.StatusCode(StatusCodes.Status507InsufficientStorage),
+                _ => Results.NotFound()
+            };
+        });
     }
 }

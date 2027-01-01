@@ -183,6 +183,16 @@ dialog p { font-size: 14px; }
 .fh { display: flex; align-items: center; gap: 2px; min-height: 57px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); flex: none; }
 .fh:has(> a:first-child) { padding-left: 6px; }
 .fh h2 { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fh .attach { margin-left: 0; }
+.files.drop { border-color: var(--accent); background: var(--tint); }
+.ups { list-style: none; margin: 0; padding: 6px 8px; display: grid; gap: 2px; flex: none; max-height: 40%; overflow: auto; }
+.ups li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-width: 0; font-size: 13px; }
+.ups li > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ups li > .muted { flex: 1; min-width: 0; }
+.ups progress { width: 76px; flex: none; accent-color: var(--fill); }
+.ups .icon { width: 28px; height: 28px; }
+.ups .btn { min-height: 28px; padding: 0 9px; font-size: 12.5px; flex: none; }
+.drop-folder { padding: 8px 16px 0; font-size: 13px; }
 .files .path { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 16px 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .files .path a:last-child { color: var(--text); text-decoration: none; }
 .fl { list-style: none; margin: 0; overflow: auto; padding: 6px 8px; flex: 0 1 auto; }

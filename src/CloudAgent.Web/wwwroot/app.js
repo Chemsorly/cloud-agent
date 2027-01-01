@@ -47,6 +47,151 @@ window.cloudAgent = {
         for (const key of Object.keys(localStorage))
             if (key !== 'theme')
                 localStorage.removeItem(key);
+    },
+    takeFiles(panel, listener) {
+        const files = new Map();
+        const running = new Map();
+        let next = 0;
+        const notify = (method, ...args) => {
+            try {
+                return Promise.resolve(listener.invokeMethodAsync(method, ...args)).catch(() => { });
+            } catch {
+                return Promise.resolve();
+            }
+        };
+        const take = (picked, hasFolder) => {
+            if (!picked.length && !hasFolder)
+                return;
+            const entries = [];
+            for (const file of picked) {
+                const key = ++next;
+                files.set(key, file);
+                entries.push({ key, name: file.name, size: file.size });
+            }
+            notify('OnPicked', entries, hasFolder);
+        };
+        const collect = dataTransfer => {
+            const picked = [];
+            let hasFolder = false;
+            const items = [...(dataTransfer.items ?? [])].filter(item => item.kind === 'file');
+            if (items.length && items.some(item => typeof item.webkitGetAsEntry === 'function')) {
+                for (const item of items) {
+                    let isFolder = false;
+                    try {
+                        isFolder = item.webkitGetAsEntry?.()?.isDirectory === true;
+                    } catch {
+                        // No entry for this item, so it is treated like a file.
+                    }
+                    if (isFolder) {
+                        hasFolder = true;
+                        continue;
+                    }
+                    const file = item.getAsFile();
+                    if (file)
+                        picked.push(file);
+                }
+            } else {
+                picked.push(...dataTransfer.files);
+            }
+            if (!picked.length && !hasFolder && dataTransfer.files?.length)
+                picked.push(...dataTransfer.files);
+            return { picked, hasFolder };
+        };
+        const active = () => panel.querySelector('input[type=file]') !== null;
+        const hasFiles = event => event.dataTransfer?.types.includes('Files');
+        const changed = event => {
+            const input = event.target;
+            if (!(input instanceof HTMLInputElement) || input.type !== 'file')
+                return;
+            const picked = [...input.files];
+            input.value = '';
+            take(picked, false);
+        };
+        const over = event => {
+            if (!hasFiles(event) || !active())
+                return;
+            event.preventDefault();
+            panel.classList.add('drop');
+        };
+        const left = event => {
+            if (event.relatedTarget && panel.contains(event.relatedTarget))
+                return;
+            panel.classList.remove('drop');
+        };
+        const dropped = event => {
+            if (!hasFiles(event))
+                return;
+            if (!active()) {
+                panel.classList.remove('drop');
+                return;
+            }
+            event.preventDefault();
+            panel.classList.remove('drop');
+            const { picked, hasFolder } = collect(event.dataTransfer);
+            take(picked, hasFolder);
+        };
+        panel.addEventListener('change', changed);
+        panel.addEventListener('dragover', over);
+        panel.addEventListener('dragleave', left);
+        panel.addEventListener('drop', dropped);
+        const finish = (key, entry, status) => {
+            if (running.get(key) !== entry)
+                return;
+            running.delete(key);
+            entry.resolve(status);
+        };
+        const cancel = key => {
+            const entry = running.get(key);
+            if (!entry)
+                return;
+            entry.xhr.abort();
+            finish(key, entry, 0);
+        };
+        const forget = key => {
+            cancel(key);
+            files.delete(key);
+        };
+        return {
+            send(key, address) {
+                const file = files.get(key);
+                if (!file)
+                    return Promise.resolve(0);
+                return new Promise(resolve => {
+                    const xhr = new XMLHttpRequest();
+                    const entry = { xhr, resolve };
+                    running.set(key, entry);
+                    let percent = -1;
+                    xhr.open('PUT', address);
+                    xhr.setRequestHeader('X-Cloud-Agent', '1');
+                    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+                    xhr.upload.onprogress = event => {
+                        if (!event.lengthComputable || !event.total)
+                            return;
+                        const now = Math.min(100, Math.floor(100 * event.loaded / event.total));
+                        if (now === percent)
+                            return;
+                        percent = now;
+                        notify('OnProgress', key, now);
+                    };
+                    xhr.onload = () => finish(key, entry, xhr.status);
+                    xhr.onerror = () => finish(key, entry, 0);
+                    xhr.onabort = () => finish(key, entry, 0);
+                    xhr.send(file);
+                });
+            },
+            cancel,
+            forget,
+            stop() {
+                panel.removeEventListener('change', changed);
+                panel.removeEventListener('dragover', over);
+                panel.removeEventListener('dragleave', left);
+                panel.removeEventListener('drop', dropped);
+                panel.classList.remove('drop');
+                for (const key of [...running.keys()])
+                    cancel(key);
+                files.clear();
+            }
+        };
     }
 };
 

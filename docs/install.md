@@ -85,6 +85,8 @@ Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yam
 **Only https.** The chart doesn't send `http://` on to `https://`. Most ingress controllers can do that, for example with an annotation in
 `ingress.annotations`.
 
+**Large files.** In the files panel, people can upload files of any size. Your ingress has to let such requests through: no limit for their size, and enough time to read them. For ingress-nginx that is `nginx.ingress.kubernetes.io/proxy-body-size: "0"` and `nginx.ingress.kubernetes.io/proxy-request-buffering: "off"` in `ingress.annotations`, for Traefik `respondingTimeouts.readTimeout` of the entry point, which is 60 seconds by default.
+
 **Private networks.** Sessions reach the internet, but no private addresses. If something in your network has a public address, add it to
 `sessions.network.blockedRanges`.
 
@@ -184,3 +186,4 @@ widget:
 | "You have no access" | The claim with the groups is not in the ID token, or has another name |
 | "Signing in didn't work" | Log of the API. Often the redirect address, or a host name that isn't the one in the address bar (`address`) |
 | Live updates stop after a minute | The ingress cuts long answers |
+| An upload stops after a minute, or is "too large" | The limits of the ingress, see "Large files" |

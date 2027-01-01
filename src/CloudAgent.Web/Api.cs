@@ -76,6 +76,9 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
     public static string FileAddress(Guid session, string path, bool isDownload) =>
         Address(Routes.SessionFile, session, path) + (isDownload ? "&download=true" : "");
 
+    public static string UploadAddress(Guid session, string path, bool replace) =>
+        Address(Routes.SessionFile, session, path) + (replace ? "&replace=true" : "");
+
     public static string ArchiveAddress(Guid session, string path) => Address(Routes.SessionArchive, session, path);
 
     private static string Address(string route, Guid session, string path) => $"{Routes.For(route, session)}?path={Uri.EscapeDataString(path)}";

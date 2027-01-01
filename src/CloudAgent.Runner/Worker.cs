@@ -60,6 +60,8 @@ internal sealed class Worker(
 
     private async Task RunAsync(CancellationToken stopping)
     {
+        if (Directory.Exists(settings.Uploads))
+            Directory.Delete(settings.Uploads, recursive: true);
         foreach (var folder in new[] { settings.Home, settings.Workspace, settings.Own })
             Directory.CreateDirectory(folder);
 

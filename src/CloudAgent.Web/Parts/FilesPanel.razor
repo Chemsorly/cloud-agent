@@ -1,12 +1,19 @@
+@using System.Text.Json
 @inject Api Api
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 
-<aside class="files" aria-label="Files">
+<aside class="files" aria-label="Files" @ref="_panel">
     <div class="fh">
         @if (File is not null)
         {
             <a class="icon" href="@Address(ParentOf(File))" title="Back to the folder" aria-label="Back to the folder"><Icon Name="back" /></a>
         }
         <h2>@(File is null ? "Files" : NameOf(File))</h2>
+        @if (File is null && _folder is not null && _problem is null && IsAwake)
+        {
+            <label class="icon attach" title="Upload files into this folder"><Icon Name="up" /><input type="file" multiple aria-label="Upload files" /></label>
+        }
         @if (IsAwake)
         {
             <button type="button" class="icon" title="Load again" aria-label="Load again" @onclick="LoadAsync"><Icon Name="again" /></button>
@@ -15,6 +22,41 @@
         }
         <a class="icon" href="s/@Of.Id" title="Close" aria-label="Close files"><Icon Name="close" /></a>
     </div>
+    @if (_hasDroppedFolder)
+    {
+        <p class="muted drop-folder">Folders can't be uploaded. Pack them into a zip.</p>
+    }
+    @if (_uploads.Count > 0)
+    {
+        <ul class="ups" aria-label="Uploads">
+            @foreach (var upload in _uploads)
+            {
+                <li @key="upload.Key">
+                    <span>@upload.Name</span>
+                    @if (upload.IsSending)
+                    {
+                        <progress max="100" value="@upload.Progress" aria-label="Upload @upload.Name"></progress>
+                    }
+                    else
+                    {
+                        @if (upload.Text is not null)
+                        {
+                            <span class="muted">@upload.Text</span>
+                        }
+                        @if (upload.CanReplace)
+                        {
+                            <button type="button" class="btn" @onclick="() => ReplaceAsync(upload)">Replace</button>
+                        }
+                        else if (upload.CanRetry)
+                        {
+                            <button type="button" class="btn" @onclick="() => TryAgainAsync(upload)">Try again</button>
+                        }
+                    }
+                    <button type="button" class="icon" aria-label="Remove @upload.Name" @onclick="() => RemoveAsync(upload)"><Icon Name="close" /></button>
+                </li>
+            }
+        </ul>
+    }
     @if (Of.State is SessionState.Asleep)
     {
         <div class="empty">
@@ -108,6 +150,21 @@
 
     private sealed record Shown(string? Content, bool IsCut);
 
+    private sealed class Upload(int key, string name, long size, string folder)
+    {
+        public int Key { get; } = key;
+        public string Name { get; } = name;
+        public long Size { get; } = size;
+        public string Folder { get; } = folder;
+        public int Progress { get; set; }
+        public string? Text { get; set; }
+        public bool IsSending { get; set; }
+        public bool Pending { get; set; }
+        public bool CanReplace { get; set; }
+        public bool CanRetry { get; set; }
+        public bool Replace { get; set; }
+    }
+
     [Parameter, EditorRequired] public required SessionInfo Of { get; set; }
 
     /// <summary>Relative to the workspace, which is empty.</summary>
@@ -120,8 +177,32 @@
     private Shown? _text;
     private string? _problem;
     private object? _loaded;
+    private ElementReference _panel;
+    private DotNetObjectReference<FilesPanel>? _self;
+    private IJSObjectReference? _files;
+    private bool _isGone;
+    private readonly List<Upload> _uploads = [];
+    private bool _hasDroppedFolder;
+    private bool _isPumping;
 
     private bool IsAwake => Of.State is SessionState.Ready or SessionState.Working or SessionState.WaitingForYou;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _files = await Js.InvokeAsync<IJSObjectReference>("cloudAgent.takeFiles", _panel, _self);
+        }
+        catch (JSException)
+        {
+            // The files can still be read.
+        }
+        if (_isGone)
+            await DisposeAsync();
+    }
 
     protected override Task OnParametersSetAsync()
     {
@@ -132,6 +213,8 @@
         if (_loaded is ValueTuple<Guid, string, string?, bool, bool> before && (before.Item1, before.Item2, before.Item3) != (Of.Id, Folder, File))
             (_folder, _text) = (null, null);
         _loaded = wanted;
+        if (IsAwake)
+            _ = PumpAsync();
         return LoadAsync();
     }
 
@@ -193,6 +276,225 @@
         }
     }
 
+    [JSInvokable]
+    public void OnPicked(JsonElement[] files, bool hasFolder)
+    {
+        if (_isGone)
+            return;
+        _hasDroppedFolder = hasFolder;
+        foreach (var file in files)
+        {
+            var key = file.GetProperty("key").GetInt32();
+            var name = file.GetProperty("name").GetString()!;
+            var size = file.GetProperty("size").GetInt64();
+            _uploads.Add(new Upload(key, name, size, Folder) { Pending = true });
+        }
+        StateHasChanged();
+        _ = PumpAsync();
+    }
+
+    [JSInvokable]
+    public void OnProgress(int key, int percent)
+    {
+        if (_isGone)
+            return;
+        var upload = _uploads.FirstOrDefault(u => u.Key == key);
+        if (upload is null || !upload.IsSending)
+            return;
+        upload.Progress = percent;
+        StateHasChanged();
+    }
+
+    private async Task PumpAsync()
+    {
+        if (_isPumping || _isGone)
+            return;
+        _isPumping = true;
+        try
+        {
+            while (!_isGone && IsAwake)
+            {
+                var next = _uploads.FirstOrDefault(u => u.Pending);
+                if (next is null || !await SendAsync(next))
+                    return;
+            }
+        }
+        finally
+        {
+            _isPumping = false;
+        }
+    }
+
+    // NOTE [WARNING] The new UI status handling in `SendAsync`/`ExistsAsync` has no test coverage beyond the local pre-check "Is there already" and `Replace`: the runner 412 branch, 404, 409, 413, 507, default network failure text, `Try again`, removing/cancelling an active upload, folder-name conflict ("There is a folder with this name"), and the dropped-folder notice are all untested. A regression in any of these user-facing outcomes would pass the suite.
+    /// <returns>False when the queue must wait for the session to wake up.</returns>
+    private async Task<bool> SendAsync(Upload upload)
+    {
+        if (_isGone || !IsAwake)
+            return false;
+        if (!upload.Replace && Folder == upload.Folder && File is null && _folder is not null)
+        {
+            var item = _folder.Items.FirstOrDefault(i => i.Name == upload.Name);
+            if (item is not null)
+            {
+                if (item.IsFolder)
+                    Show(upload, "There is a folder with this name");
+                else
+                    Show(upload, "Is there already", canReplace: true);
+                StateHasChanged();
+                return true;
+            }
+        }
+        upload.Pending = false;
+        upload.IsSending = true;
+        upload.Progress = 0;
+        upload.Text = null;
+        upload.CanReplace = false;
+        upload.CanRetry = false;
+        StateHasChanged();
+        var status = 0;
+        if (_files is not null && !_isGone)
+        {
+            try
+            {
+                var path = upload.Folder.Length > 0 ? $"{upload.Folder}/{upload.Name}" : upload.Name;
+                status = await _files.InvokeAsync<int>("send", upload.Key, Api.UploadAddress(Of.Id, path, upload.Replace));
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+            {
+                status = 0;
+            }
+        }
+        if (_isGone || !_uploads.Contains(upload))
+            return true;
+        upload.IsSending = false;
+        upload.Progress = 0;
+        switch (status)
+        {
+            case 204:
+                _uploads.Remove(upload);
+                await ForgetAsync(upload.Key);
+                StateHasChanged();
+                await ReloadIfOpenAsync(upload.Folder);
+                StateHasChanged();
+                return true;
+            case 412:
+                await ExistsAsync(upload);
+                return true;
+            case 404:
+                Show(upload, "This folder is not there any more, or can't be written to");
+                break;
+            case 409:
+                Show(upload, "The session is asleep", canRetry: true);
+                StateHasChanged();
+                return false;
+            case 413:
+                Show(upload, "Too large for the ingress of this installation");
+                break;
+            case 507:
+                Show(upload, "The drive has no room for it", canRetry: true);
+                break;
+            default:
+                Show(upload, "Not uploaded", canRetry: true);
+                break;
+        }
+        StateHasChanged();
+        return true;
+    }
+
+    private async Task ExistsAsync(Upload upload)
+    {
+        if (upload.Replace)
+        {
+            Show(upload, "There is a folder with this name");
+            StateHasChanged();
+            return;
+        }
+        await ReloadIfOpenAsync(upload.Folder);
+        var item = Folder == upload.Folder && File is null && _folder is not null
+            ? _folder.Items.FirstOrDefault(i => i.Name == upload.Name)
+            : null;
+        if (item is { IsFolder: true })
+            Show(upload, "There is a folder with this name");
+        else
+            Show(upload, "Is there already", canReplace: true);
+        StateHasChanged();
+    }
+
+    private static void Show(Upload upload, string text, bool canReplace = false, bool canRetry = false)
+    {
+        upload.Pending = false;
+        upload.IsSending = false;
+        upload.Progress = 0;
+        upload.Text = text;
+        upload.CanReplace = canReplace;
+        upload.CanRetry = canRetry;
+    }
+
+    private Task ReplaceAsync(Upload upload)
+    {
+        if (!IsAwake)
+            return Task.CompletedTask;
+        upload.Replace = true;
+        upload.Text = null;
+        upload.CanReplace = false;
+        upload.CanRetry = false;
+        upload.Pending = true;
+        StateHasChanged();
+        return PumpAsync();
+    }
+
+    private Task TryAgainAsync(Upload upload)
+    {
+        if (!IsAwake)
+            return Task.CompletedTask;
+        upload.Text = null;
+        upload.CanReplace = false;
+        upload.CanRetry = false;
+        upload.Pending = true;
+        StateHasChanged();
+        return PumpAsync();
+    }
+
+    private async Task RemoveAsync(Upload upload)
+    {
+        _uploads.Remove(upload);
+        StateHasChanged();
+        if (_files is not null && !_isGone)
+        {
+            try
+            {
+                await _files.InvokeVoidAsync("cancel", upload.Key);
+                await _files.InvokeVoidAsync("forget", upload.Key);
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+            {
+                // The panel is going away.
+            }
+        }
+        await PumpAsync();
+    }
+
+    private async Task ForgetAsync(int key)
+    {
+        if (_files is null || _isGone)
+            return;
+        try
+        {
+            await _files.InvokeVoidAsync("forget", key);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            // The panel is going away.
+        }
+    }
+
+    private async Task ReloadIfOpenAsync(string folder)
+    {
+        if (_isGone || Folder != folder || File is not null)
+            return;
+        await LoadAsync();
+    }
+
     /// <summary>Everything has an address, so "back" works as on any page.</summary>
     private string Address(string folder, string? file = null) =>
         $"s/{Of.Id}?files=/{Uri.EscapeDataString(folder)}{(file is null ? "" : $"&file={Uri.EscapeDataString(file)}")}";
@@ -202,4 +504,28 @@
     private static string ParentOf(string path) => path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
 
     private static string Bytes(long bytes) => SessionWords.Bytes(bytes);
+
+    public async ValueTask DisposeAsync()
+    {
+        _isGone = true;
+        try
+        {
+            if (_files is not null)
+            {
+                await _files.InvokeVoidAsync("stop");
+                await _files.DisposeAsync();
+                _files = null;
+            }
+        }
+        catch (JSException)
+        {
+            // The page is going away.
+        }
+        catch (JSDisconnectedException)
+        {
+            // The same.
+        }
+        _self?.Dispose();
+        _self = null;
+    }
 }

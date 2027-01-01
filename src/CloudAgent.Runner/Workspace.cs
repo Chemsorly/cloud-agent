@@ -6,12 +6,16 @@ using Microsoft.Win32.SafeHandles;
 namespace CloudAgent.Runner;
 
 /// <summary>
-/// Reads the workspace for people. The agent can put links anywhere and change them at any time, so a path says nothing: everything
-/// is opened first, and then the system is asked where that really is.
+/// Reads and writes the workspace for people. The agent can put links anywhere and change them at any time, so a path says nothing:
+/// everything is opened first, and then the system is asked where that really is.
 /// </summary>
 internal sealed class Workspace(RunnerSettings settings)
 {
     private const int MostItems = 1000;
+    // The error numbers of Linux.
+    private const int FileExists = 17;
+    private const int IsDirectory = 21;
+    private const int NoSpace = 28;
 
     /// <returns>Null when there is no such folder inside the workspace.</returns>
     public Folder? List(string path)
@@ -47,6 +51,48 @@ internal sealed class Workspace(RunnerSettings settings)
     {
         using var folder = Open(path);
         return folder is not null && IsFolder(folder);
+    }
+
+    /// <summary>Takes a file into a folder that is there.</summary>
+    /// <param name="size">As announced. What really arrives is checked by the server.</param>
+    public async Task<Stored> WriteAsync(string path, bool replace, long size, Stream content, CancellationToken ct)
+    {
+        var cut = path.LastIndexOf('/') + 1;
+        var name = path[cut..];
+        using var folder = Open(path[..cut]);
+        if (folder is null || !IsFolder(folder) || name.Contains('\0') || name is "" or "." or "..")
+            return Stored.NoFolder;
+        var target = $"{PathOf(folder)}/{name}";
+        if (!replace && Path.Exists(target))
+            return Stored.Exists;
+        if (size > new DriveInfo(settings.Drive).AvailableFreeSpace)
+            return Stored.DriveFull;
+
+        var half = Path.Combine(Directory.CreateDirectory(settings.Uploads).FullName, $"{Guid.NewGuid():N}");
+        try
+        {
+            await using (var file = new FileStream(half, FileMode.CreateNew, FileAccess.Write))
+                await content.CopyToAsync(file, ct);
+            File.Move(half, target, replace);
+            return Stored.Done;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or UnauthorizedAccessException)
+        {
+            // The folder was deleted in the meantime, or belongs to root.
+            return Stored.NoFolder;
+        }
+        catch (IOException ex) when (ex.HResult is FileExists or IsDirectory)
+        {
+            return Stored.Exists;
+        }
+        catch (IOException ex) when (ex.HResult == NoSpace)
+        {
+            return Stored.DriveFull;
+        }
+        finally
+        {
+            File.Delete(half);
+        }
     }
 
     /// <summary>Links are left out: what they point to is either in the archive already, or not in the workspace.</summary>
@@ -128,4 +174,13 @@ internal sealed class Workspace(RunnerSettings settings)
 
     [DllImport("libc", SetLastError = true)]
     private static extern int open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+}
+
+/// <summary>What became of a file that was written into the workspace.</summary>
+internal enum Stored
+{
+    Done,
+    NoFolder,
+    Exists,
+    DriveFull
 }
