@@ -44,6 +44,8 @@ jobs:
 
   # Everything together, with real browsers. On its own, because the image with the browsers is large.
   system:
+    # Without the filter in it: the rule for main knows the checks by their names.
+    name: system-${{ matrix.part }}
     # In two parts beside each other, because the runners are small.
     strategy:
       fail-fast: false
