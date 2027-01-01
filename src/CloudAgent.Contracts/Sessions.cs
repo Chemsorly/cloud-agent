@@ -9,6 +9,9 @@ public sealed record Prompt(Guid Id, string Text, IReadOnlyList<AttachedFile>? F
 public sealed record AttachedFile(Guid Id, string Name, string MediaType, long Size)
 {
     public const long MostBytes = 25 * 1024 * 1024;
+
+    /// <summary>The most all files of one person together may have.</summary>
+    public const long MostBytesTogether = 1024L * 1024 * 1024;
 }
 
 /// <param name="Fields">Null when the question was dismissed.</param>

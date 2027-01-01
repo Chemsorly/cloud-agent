@@ -27,9 +27,9 @@ public sealed class Attachments
         return fits ? file : null;
     }
 
-    public void Finish(Guid file, bool isStored) => Set([.. List.Select(a => a.File.Id != file ? a
-        : isStored ? a with { State = AttachmentState.Stored }
-        : a with { State = AttachmentState.Failed, Problem = "Not uploaded, attach it again" })]);
+    public void Finish(Guid file, string? problem) => Set([.. List.Select(a => a.File.Id != file ? a
+        : problem is null ? a with { State = AttachmentState.Stored, Problem = null }
+        : a with { State = AttachmentState.Failed, Problem = problem })]);
 
     public void Remove(Guid file) => Set([.. List.Where(a => a.File.Id != file)]);
 
