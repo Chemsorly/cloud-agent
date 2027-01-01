@@ -248,6 +248,31 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
     }
 
     [Fact]
+    public async Task The_profile_leaves_out_what_the_login_does_not_know()
+    {
+        var user = $"user-{Guid.NewGuid():N}";
+        var page = await OpenAsync(user, "profile");
+        await Expect(page.GetByText("Signed in with", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("login.test", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Subject", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText(user, new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Name", new() { Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.GetByText("User name", new() { Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.GetByText("Login ends", new() { Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Sign out" })).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task The_profile_says_when_it_can_not_be_loaded()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}");
+        await page.RouteAsync($"**{Routes.Me}", route => route.FulfillAsync(new() { Status = 500 }));
+        await page.GotoAsync($"{_system.Address}/profile");
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("The profile can't be loaded.");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Sign out" })).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task The_about_page_counts_the_sessions_live()
     {
         var user = $"user-{Guid.NewGuid():N}";

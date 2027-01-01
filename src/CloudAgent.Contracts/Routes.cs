@@ -28,6 +28,9 @@ public static partial class Routes
     /// <summary>POST: forgets the login of this browser.</summary>
     public const string SignOut = "/api/sign-out";
 
+    /// <summary>GET: who is signed in, <see cref="Contracts.Me"/>.</summary>
+    public const string Me = "/api/me";
+
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 
