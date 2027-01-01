@@ -208,6 +208,45 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
         await Expect(body).ToHaveCSSAsync("background-color", "rgb(16, 16, 23)");
     }
 
+    [Fact]
+    public async Task The_about_page_says_what_is_running()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}");
+        await page.GetByRole(AriaRole.Link, new() { Name = "About" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync($"{_system.Address}/about");
+        await Expect(page.GetByText("Commit", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText(".NET", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Source code" }))
+            .ToHaveAttributeAsync("href", "https://github.com/Chemsorly/cloud-agent");
+    }
+
+    [Fact]
+    public async Task The_about_page_counts_the_sessions_live()
+    {
+        var user = $"user-{Guid.NewGuid():N}";
+        await _system.NewSessionAsync("Fix the upload test", user);
+        var sleeping = await _system.NewSessionAsync("Compare backups", user);
+        await sleeping.SqlAsync("update sessions set awake = false, runner_start = null where id = $1");
+        var page = await OpenAsync(user, "about");
+        var counts = page.Locator(".facts").Filter(new() { HasText = "Asleep" });
+        await Expect(counts.Locator("dt")).ToHaveTextAsync(["All", "Awake", "Asleep"]);
+        await Expect(counts.Locator("dd")).ToHaveTextAsync(["2", "1", "1"]);
+
+        await _system.NewSessionAsync("Sort the invoices", user);
+        await Expect(counts.Locator("dd")).ToHaveTextAsync(["3", "2", "1"]);
+    }
+
+    [Fact]
+    public async Task The_about_page_fits_on_a_narrow_phone()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}", "about", phone: true);
+        await page.SetViewportSizeAsync(360, 740);
+        await Expect(page.GetByText("Commit", new() { Exact = true })).ToBeVisibleAsync();
+        // The page scrolls inside itself, so the document alone doesn't show what is too wide.
+        Assert.True(await page.EvaluateAsync<bool>(
+            "() => [document.documentElement, document.querySelector('main .scroll')].every(e => e.scrollWidth <= e.clientWidth)"));
+    }
+
     [Theory, InlineData(false, ColorScheme.Light), InlineData(false, ColorScheme.Dark), InlineData(true, ColorScheme.Light), InlineData(true, ColorScheme.Dark)]
     public async Task Every_page_fits_on_the_screen(bool phone, ColorScheme colors)
     {
