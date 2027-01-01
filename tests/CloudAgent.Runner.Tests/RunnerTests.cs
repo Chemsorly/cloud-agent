@@ -274,4 +274,23 @@ public sealed class SettingsTests
         Assert.DoesNotContain(Token, machine);
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(runner.Drive, "workspace")));
     }
+
+    [Fact]
+    public async Task A_token_is_hidden_without_its_header_too_and_a_plain_value_is_not()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Settings = new UserSettings("",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp",
+                [new Variable("Authorization", Header, PassedAs: "MY_TOKEN"), new Variable("X-Toolsets", "repos,issues", IsPlain: true)],
+                Instructions: "Ask before you push.")
+        ], [new Variable("MY_TOKEN", Header[7..])]));
+        runner.Prompt("leak");
+
+        var text = (await runner.TurnsAsync(1)).OfType<AgentText>().Single().Text;
+        Assert.DoesNotContain(Header[7..], text);
+        Assert.EndsWith(" [hidden]", text);
+        Assert.Contains("repos,issues", text);
+        Assert.Contains("## MCP server `github`\n\nAsk before you push.\n",
+            File.ReadAllText(Path.Combine(runner.Drive, "home/.claude/rules/cloud-agent-machine.md")));
+    }
 }

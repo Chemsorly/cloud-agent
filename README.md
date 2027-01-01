@@ -9,7 +9,8 @@ goes away and the drive stays. The next message starts a new pod, and the agent 
 - **The list shows what needs you:** questions, results you haven't seen, and sessions that can't start.
 - **Files:** attach some, look through those of a session, and download them.
 - **Each session has its own machine:** CPU, memory, drive and processor type.
-- **Your instructions, MCP servers and variables** are in every session. With a token in `GH_TOKEN`, `git` can use GitHub.
+- **Your instructions and variables** are in every session. With a token in `GH_TOKEN`, `git` can use GitHub.
+- **MCP servers:** set up once with their tokens, chosen for each session. There are templates for GitHub, Grafana and SonarQube.
 - **Closed off:** sessions reach the internet, but not your private network.
 
 The agent is Claude Code, on your own subscription or an API key. OpenCode is planned.

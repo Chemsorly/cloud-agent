@@ -2,7 +2,9 @@ namespace CloudAgent.Contracts;
 
 /// <param name="Id">Made by the browser, like <see cref="Prompt.Id"/>.</param>
 /// <param name="Machine">Null for the defaults of the installation.</param>
-public sealed record NewSession(Guid Id, string Agent, Prompt Prompt, ModelChoice? Model = null, Machine? Machine = null);
+/// <param name="Servers">The MCP servers it gets, by <see cref="McpServer.Id"/>. Null for all.</param>
+public sealed record NewSession(
+    Guid Id, string Agent, Prompt Prompt, ModelChoice? Model = null, Machine? Machine = null, IReadOnlyList<Guid>? Servers = null);
 
 public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 
@@ -20,12 +22,13 @@ public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 /// <param name="DriveUsed">In percent.</param>
 /// <param name="HasStarted">True when a pod has run before, so the processor is fixed.</param>
 /// <param name="HasQuestion">True while a question waits for an answer, also when the session has fallen asleep in the meantime.</param>
+/// <param name="Servers">As in <see cref="NewSession"/>.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
     PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
     DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null, int? DriveUsed = null,
-    bool? HasQuestion = null);
+    bool? HasQuestion = null, IReadOnlyList<Guid>? Servers = null);
 
 /// <param name="Seq">Everything up to this entry was on a screen.</param>
 public sealed record Seen(long Seq);

@@ -74,8 +74,9 @@ internal sealed class Worker(
         string[] secrets =
         [
             .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable)
-                .Concat(user.Variables.Concat(user.Servers.SelectMany(s => s.Values ?? [])).Select(v => v.Value))
-                .Append(settings.Key).OfType<string>().Where(s => s.Length >= ShortestSecret).OrderByDescending(s => s.Length)
+                .Concat(user.Variables.Concat(user.Servers.SelectMany(s => s.Values ?? [])).Where(v => v.IsPlain != true)
+                    .SelectMany(v => new[] { v.Value, v.Token() }))
+                .Append(settings.Key).OfType<string>().Distinct().Where(s => s.Length >= ShortestSecret).OrderByDescending(s => s.Length)
         ];
 
         var chat = new Chat(mapping, time);
