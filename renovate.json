@@ -41,6 +41,12 @@
       "groupName": "Agent {{depName}}",
       "automerge": false,
       "prBodyNotes": ["**Before merging:** run the protocol test (`src/CloudAgent.AcpProbe`) by hand with the new image and a login. The tests here only use a scripted agent."]
+    },
+    {
+      "description": "The API tests stay on the oldest Postgres that docs/install.md names",
+      "matchPackageNames": ["postgres"],
+      "matchFileNames": ["tests/CloudAgent.Api.Tests/ApiFixture.cs"],
+      "allowedVersions": "<19"
     }
   ]
 }
