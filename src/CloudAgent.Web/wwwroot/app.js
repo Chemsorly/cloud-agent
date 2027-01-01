@@ -163,15 +163,18 @@ window.cloudAgent = {
                     xhr.open('PUT', address);
                     xhr.setRequestHeader('X-Cloud-Agent', '1');
                     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-                    xhr.upload.onprogress = event => {
-                        if (!event.lengthComputable || !event.total)
-                            return;
-                        const now = Math.min(100, Math.floor(100 * event.loaded / event.total));
+                    const progress = value => {
+                        const now = Math.max(0, Math.min(100, Math.floor(value)));
                         if (now === percent)
                             return;
                         percent = now;
                         notify('OnProgress', key, now);
                     };
+                    xhr.upload.onprogress = event => {
+                        if (event.lengthComputable && event.total)
+                            progress(100 * event.loaded / event.total);
+                    };
+                    xhr.upload.onload = () => progress(100);
                     xhr.onload = () => finish(key, entry, xhr.status);
                     xhr.onerror = () => finish(key, entry, 0);
                     xhr.onabort = () => finish(key, entry, 0);

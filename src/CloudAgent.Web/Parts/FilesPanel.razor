@@ -381,10 +381,11 @@
         switch (status)
         {
             case 204:
-                _uploads.Remove(upload);
-                await ForgetAsync(upload.Key);
+                upload.Progress = 100;
                 StateHasChanged();
                 await ReloadIfOpenAsync(upload.Folder);
+                _uploads.Remove(upload);
+                await ForgetAsync(upload.Key);
                 StateHasChanged();
                 return true;
             case 412:

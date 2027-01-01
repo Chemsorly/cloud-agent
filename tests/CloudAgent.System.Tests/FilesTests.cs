@@ -286,9 +286,14 @@ public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Comp
         var page = await OpenAsync(session.User, $"s/{session.Id}");
         await page.RouteAsync("**/api/sessions/*/file*", async route =>
         {
-            if (route.Request.Method == "PUT")
-                await Task.Delay(TimeSpan.FromMilliseconds(1500));
-            await route.ContinueAsync();
+            if (route.Request.Method != "PUT")
+            {
+                await route.ContinueAsync();
+                return;
+            }
+            var response = await route.FetchAsync();
+            await Task.Delay(TimeSpan.FromMilliseconds(1500));
+            await route.FulfillAsync(new() { Response = response });
         });
         await page.GetByRole(AriaRole.Link, new() { Name = "Files", Exact = true }).ClickAsync();
         var files = page.GetByRole(AriaRole.Complementary, new() { Name = "Files" });
