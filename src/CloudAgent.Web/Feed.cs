@@ -40,6 +40,7 @@ public abstract class Feed(Wakeups wakeups) : IDisposable
         var pause = TimeSpan.Zero;
         while (!_end.IsCancellationRequested && !IsGone)
         {
+            _connection.Dispose();
             _connection = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
             IsConnected = false;
             _ = NoticeAsync();

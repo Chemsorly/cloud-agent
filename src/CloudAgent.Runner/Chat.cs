@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -281,7 +282,7 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         where meter.Number("usedPercent") is not null
         select new AccountLimit(
             meter.Text("meterId") ?? "", meter.Text("label") ?? "", meter.Number("usedPercent")!.Value,
-            DateTimeOffset.TryParse(meter.Text("resetsAt"), out var reset) ? reset : null);
+            DateTimeOffset.TryParse(meter.Text("resetsAt"), CultureInfo.InvariantCulture, out var reset) ? reset : null);
 
     private sealed class OpenText(bool isThought, string? messageId)
     {

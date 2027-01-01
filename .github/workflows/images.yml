@@ -27,6 +27,9 @@ jobs:
           - { arch: arm64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    outputs:
+      amd64: ${{ steps.digests.outputs.amd64 }}
+      arm64: ${{ steps.digests.outputs.arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +43,7 @@ jobs:
       # The build cache keeps the layers of the agent and the tools the same, so a node only loads what is really new. It has the source
       # code in it, so it stays at GitHub.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: session-claude
         with:
           context: .
           target: session-claude
@@ -51,6 +55,7 @@ jobs:
           push: true
       # These share the build stage with the image before.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: api
         with:
           context: .
           target: api
@@ -59,6 +64,7 @@ jobs:
           provenance: false
           push: true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: controller
         with:
           context: .
           target: controller
@@ -67,29 +73,61 @@ jobs:
           provenance: false
           push: true
 
+      # Tags can be moved by anybody with the login for Docker Hub. What is signed below is exactly what was built here. The job
+      # "release" reads them in this order.
+      - id: digests
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGESTS: ${{ steps.session-claude.outputs.digest }} ${{ steps.api.outputs.digest }} ${{ steps.controller.outputs.digest }}
+        run: echo "$ARCH=$DIGESTS" >> "$GITHUB_OUTPUT"
+
   release:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+    # For the signature: it belongs to this workflow, there is no key.
+    permissions:
+      id-token: write
     steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      # Sessions first: a new Controller asks for the session image of the same commit. Only main moves "latest", because a version can be
-      # made from an older commit.
-      - name: Join both processor types, then name them
+      # Signed before "latest" or a version points to them. Sessions first: a new Controller asks for the session image of the same commit.
+      # Only main moves "latest", because a version can be made from an older commit.
+      - name: Join both processor types, sign, then name them
         env:
           COMMIT: ${{ github.sha }}
           NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
         run: |
-          images="session-claude api controller"
-          for image in $images; do
-            tag=$REPOSITORY:cloud-agent-$image-$COMMIT
-            docker buildx imagetools create --tag $tag $tag-amd64 $tag-arm64
+          images=(session-claude api controller)
+          read -ra amd64 <<< "$AMD64"
+          read -ra arm64 <<< "$ARM64"
+          joined=()
+          all=()
+          for i in "${!images[@]}"; do
+            parts=("$REPOSITORY@${amd64[i]:?}" "$REPOSITORY@${arm64[i]:?}")
+            docker buildx imagetools create --metadata-file joined.json --tag "$REPOSITORY:cloud-agent-${images[i]}-$COMMIT" "${parts[@]}"
+            joined[i]=$REPOSITORY@$(jq -er '."containerimage.descriptor".digest' joined.json)
+            all+=("${joined[i]}" "${parts[@]}")
           done
-          for image in $images; do
-            docker buildx imagetools create --tag $REPOSITORY:cloud-agent-$image-${NAME#v} $REPOSITORY:cloud-agent-$image-$COMMIT
+
+          cosign sign --yes "${all[@]}"
+          # Docker Hub can take more than a minute to show a new signature. The same check is in docs/install.md.
+          tries=0
+          until cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/Chemsorly/cloud-agent/.github/workflows/images.yml@$GITHUB_REF" "${all[@]}" > /dev/null
+          do
+            tries=$((tries + 1))
+            if [ $tries = 10 ]; then exit 1; fi
+            sleep 30
+          done
+
+          for i in "${!images[@]}"; do
+            docker buildx imagetools create --tag "$REPOSITORY:cloud-agent-${images[i]}-${NAME#v}" "${joined[i]}"
           done
 
   # The chart goes to the repository with all charts, which publishes it.
