@@ -208,4 +208,83 @@ public sealed class FileTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.Browser.GetAsync(folder)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, await stranger.BrowserAsync(HttpMethod.Post, Routes.For(Routes.Wake, session.Id)));
     }
+
+    [Fact]
+    public async Task An_upload_to_a_session_without_a_runner_is_refused()
+    {
+        var session = await api.NewSessionAsync(start: false);
+        var address = $"{Routes.For(Routes.SessionFile, session.Id)}?path=a.txt";
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await session.Browser.PutAsync(address, new ByteArrayContent("abc"u8.ToArray()))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_upload_to_a_session_of_somebody_else_is_not_found()
+    {
+        var session = await api.NewSessionAsync();
+        using var stranger = api.Replicas[0].Browser("stranger");
+        var address = $"{Routes.For(Routes.SessionFile, session.Id)}?path=a.txt";
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await stranger.PutAsync(address, new ByteArrayContent("abc"u8.ToArray()))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_upload_without_a_length_is_refused()
+    {
+        var session = await api.NewSessionAsync();
+        await session.SqlAsync("update sessions set runner_url = 'http://127.0.0.1:1' where id = $1");
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, api.Replicas[0].PublicPort);
+        await using var stream = tcp.GetStream();
+        var request = $"PUT {Routes.For(Routes.SessionFile, session.Id)}?path=a.txt HTTP/1.1\r\n" +
+            $"Host: localhost:{api.Replicas[0].PublicPort}\r\n" +
+            $"{Routes.OwnHeader}: 1\r\n{TestLogin.Header}: {session.User}\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync(timeout.Token);
+        Assert.NotNull(statusLine);
+        Assert.StartsWith("HTTP/1.1 411", statusLine);
+    }
+
+    [Fact]
+    public async Task Upload_answers_from_the_runner_are_passed_on()
+    {
+        var session = await api.NewSessionAsync();
+        var runner = new StubRunner();
+        await runner.StartAsync();
+        try
+        {
+            await session.SqlAsync($"update sessions set runner_url = '{runner.Address}' where id = $1");
+            var address = $"{Routes.For(Routes.SessionFile, session.Id)}?path=dir/a.txt";
+            foreach (var (status, expected) in new[]
+                     {
+                         (204, HttpStatusCode.NoContent), (404, HttpStatusCode.NotFound),
+                         (412, HttpStatusCode.PreconditionFailed), (507, HttpStatusCode.InsufficientStorage),
+                         (405, HttpStatusCode.ServiceUnavailable), (500, HttpStatusCode.ServiceUnavailable)
+                     })
+            {
+                runner.Status = status;
+                using var answer = await session.Browser.PutAsync(address, new ByteArrayContent("abc"u8.ToArray()));
+                Assert.Equal((status, expected), (status, answer.StatusCode));
+            }
+            Assert.NotEmpty(runner.Requests);
+            Assert.All(runner.Requests, request =>
+            {
+                Assert.Equal("PUT", request.Method);
+                Assert.Equal($"/workspace/file?path={Uri.EscapeDataString("dir/a.txt")}", request.Path);
+                Assert.Equal($"Bearer {TestSession.Key(session.Id)}", request.Authorization);
+                Assert.Equal("100-continue", request.Expect);
+                Assert.Equal(3, request.ContentLength);
+            });
+        }
+        finally
+        {
+            await runner.DisposeAsync();
+        }
+        using var failed = await session.Browser.PutAsync(
+            $"{Routes.For(Routes.SessionFile, session.Id)}?path=dir/a.txt", new ByteArrayContent("abc"u8.ToArray()));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+    }
 }

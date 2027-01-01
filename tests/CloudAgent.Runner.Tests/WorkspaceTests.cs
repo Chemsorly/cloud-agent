@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
 using CloudAgent.Contracts;
 using static CloudAgent.Runner.Tests.RunnerProcess;
 
@@ -18,6 +20,30 @@ public sealed class WorkspaceTests
 
     private static Task<HttpResponseMessage> GetAsync(RunnerProcess runner, string route, string path) =>
         runner.Http.GetAsync($"{route}?path={Uri.EscapeDataString(path)}").WaitAsync(TimeSpan.FromSeconds(10));
+
+    private static Task<HttpResponseMessage> PutAsync(RunnerProcess runner, string path, byte[] content, bool replace = false) =>
+        runner.Http.PutAsync($"{Routes.WorkspaceFile}?path={Uri.EscapeDataString(path)}{(replace ? "&replace=true" : "")}",
+            new ByteArrayContent(content)).WaitAsync(TimeSpan.FromSeconds(10));
+
+    private static void OpenFolder(string folder) => File.SetUnixFileMode(folder, (UnixFileMode)0b111_111_111);
+
+    private static string PutRequest(string path, string extraHeaders = "") =>
+        $"PUT {Routes.WorkspaceFile}?path={Uri.EscapeDataString(path)} HTTP/1.1\r\n" +
+        $"Host: localhost\r\nAuthorization: Bearer {RunnerProcess.Key}\r\nContent-Type: application/octet-stream\r\n" +
+        $"{extraHeaders}\r\n";
+
+    private static async Task<string> RawStatusAsync(RunnerProcess runner, string request)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, new Uri(runner.Address).Port);
+        await using var stream = tcp.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var status = await reader.ReadLineAsync(timeout.Token);
+        Assert.NotNull(status);
+        return status;
+    }
 
     [Fact]
     public async Task Folders_and_files_can_be_read()
@@ -123,5 +149,119 @@ public sealed class WorkspaceTests
         // The agent doesn't get a prompt that lacks something.
         Assert.Equal([TurnEnd.Done, TurnEnd.Done, TurnEnd.Failed], log.OfType<TurnEnded>().Select(e => e.Reason));
         Assert.Contains(log, e => e is DriveUsed { Percent: >= 0 and <= 100 });
+    }
+
+    [Fact]
+    public async Task A_file_is_stored_and_never_replaced_without_asking()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        var folder = Directory.CreateDirectory(Path.Combine(workspace, "dir")).FullName;
+        OpenFolder(folder);
+        Directory.CreateDirectory(Path.Combine(folder, "folder"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(runner, "dir/a.txt", "one"u8.ToArray())).StatusCode);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "a.txt")));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutAsync(runner, "dir/a.txt", "two"u8.ToArray())).StatusCode);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "a.txt")));
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(runner, "dir/a.txt", "two"u8.ToArray(), replace: true)).StatusCode);
+        Assert.Equal("two", File.ReadAllText(Path.Combine(folder, "a.txt")));
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutAsync(runner, "dir/folder", "x"u8.ToArray())).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutAsync(runner, "dir/folder", "x"u8.ToArray(), replace: true)).StatusCode);
+        Assert.True(Directory.Exists(Path.Combine(folder, "folder")));
+
+        var target = Path.Combine(runner.Drive, "target.txt");
+        File.WriteAllText(target, "keep");
+        var link = Path.Combine(folder, "link.txt");
+        File.CreateSymbolicLink(link, target);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await PutAsync(runner, "dir/link.txt", "new"u8.ToArray())).StatusCode);
+        Assert.Equal("keep", File.ReadAllText(target));
+        Assert.Equal(HttpStatusCode.NoContent, (await PutAsync(runner, "dir/link.txt", "new"u8.ToArray(), replace: true)).StatusCode);
+        Assert.Equal("new", File.ReadAllText(link));
+        Assert.Null(new FileInfo(link).LinkTarget);
+        Assert.Equal("keep", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Nothing_is_stored_outside_of_the_workspace()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        var outside = Directory.CreateDirectory(Path.Combine(runner.Drive, "outside")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(workspace, "link"), outside);
+
+        foreach (var path in new[] { "../x", "/etc/x", "link/escape.txt", "missing/x", "", "..", "a\0b" })
+            Assert.Equal((path, HttpStatusCode.NotFound), (path, (await PutAsync(runner, path, "x"u8.ToArray())).StatusCode));
+
+        Assert.False(File.Exists(Path.Combine(runner.Drive, "x")));
+        Assert.False(File.Exists(Path.Combine(workspace, "x")));
+        Assert.False(File.Exists(Path.Combine(outside, "escape.txt")));
+        Assert.False(File.Exists(Path.Combine(workspace, "etc/x")));
+        Assert.False(Directory.Exists(Path.Combine(workspace, "etc")));
+        Assert.False(File.Exists("/etc/x"));
+        Assert.False(Directory.Exists("/etc/x"));
+    }
+
+    [Fact]
+    public async Task A_broken_upload_leaves_nothing()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        var folder = Directory.CreateDirectory(Path.Combine(workspace, "dir")).FullName;
+        OpenFolder(folder);
+        var uploads = Path.Combine(runner.Drive, ".cloud-agent", "uploads");
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, new Uri(runner.Address).Port);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(PutRequest("dir/partial.txt", "Content-Length: 1000000\r\n")));
+            await stream.WriteAsync("partial"u8.ToArray());
+            var clock = Stopwatch.StartNew();
+            while (!(Directory.Exists(uploads) && Directory.EnumerateFiles(uploads).Any()) && clock.Elapsed < TimeSpan.FromSeconds(5))
+                await Task.Delay(20);
+            Assert.NotEmpty(Directory.EnumerateFiles(uploads));
+        }
+        var deadline = Stopwatch.StartNew();
+        while ((Directory.EnumerateFiles(uploads).Any() || File.Exists(Path.Combine(folder, "partial.txt"))) && deadline.Elapsed < TimeSpan.FromSeconds(5))
+            await Task.Delay(20);
+        Assert.False(File.Exists(Path.Combine(folder, "partial.txt")));
+        Assert.Empty(Directory.EnumerateFiles(uploads));
+    }
+
+    [Fact]
+    public async Task A_file_that_does_not_fit_is_refused_at_once()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        var status = await RawStatusAsync(runner, PutRequest("big", "Content-Length: 1000000000000000\r\n"));
+        Assert.StartsWith("HTTP/1.1 507", status);
+        Assert.False(File.Exists(Path.Combine(workspace, "big")));
+    }
+
+    [Fact]
+    public async Task A_request_without_a_length_is_refused()
+    {
+        var (runner, workspace) = await StartAsync();
+        await using var _ = runner;
+        var status = await RawStatusAsync(runner, PutRequest("a.txt"));
+        Assert.StartsWith("HTTP/1.1 411", status);
+        Assert.False(File.Exists(Path.Combine(workspace, "a.txt")));
+    }
+
+    [Fact]
+    public async Task Leftovers_from_a_lost_pod_are_deleted_when_the_runner_starts()
+    {
+        var runner = await RunnerProcess.StartAsync(r =>
+        {
+            var own = Directory.CreateDirectory(Path.Combine(r.Drive, ".cloud-agent"));
+            var uploads = Directory.CreateDirectory(Path.Combine(own.FullName, "uploads"));
+            File.WriteAllText(Path.Combine(uploads.FullName, "half"), "partial");
+            OpenFolder(own.FullName);
+            OpenFolder(uploads.FullName);
+        });
+        await using var _ = runner;
+        await runner.UntilAsync(r => r.LookAsync().Result == 204 && Directory.Exists(Path.Combine(r.Drive, "workspace")));
+        Assert.False(Directory.Exists(Path.Combine(runner.Drive, ".cloud-agent", "uploads")));
     }
 }

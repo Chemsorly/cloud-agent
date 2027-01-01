@@ -76,7 +76,7 @@ else
     </div>
     @if (Files is not null)
     {
-        <FilesPanel Of="session" Folder="@Files.Trim('/')" File="@File" />
+        <FilesPanel @key="Id" Of="session" Folder="@Files.Trim('/')" File="@File" />
     }
     </div>
     @if (_name is not null)

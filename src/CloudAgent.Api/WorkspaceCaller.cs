@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using CloudAgent.Contracts;
+using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 
 namespace CloudAgent.Api;
@@ -12,7 +13,7 @@ namespace CloudAgent.Api;
 /// </summary>
 internal sealed class WorkspaceCaller(HttpClient http, NpgsqlDataSource database, SessionKeys keys)
 {
-    private static readonly TimeSpan SignOfLife = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SignOfLife = TimeSpan.FromMinutes(1);
 
     /// <param name="route">One of the runner's.</param>
     /// <param name="describe">Sets the headers of an answer that is a file.</param>
@@ -67,6 +68,86 @@ internal sealed class WorkspaceCaller(HttpClient http, NpgsqlDataSource database
                 await TouchAsync(owner, session, ct);
                 clock.Restart();
             }
+        }
+    }
+
+    public async Task StoreAsync(HttpContext context, Owner owner, Guid session, string query)
+    {
+        var ct = context.RequestAborted;
+        var (isThere, address) = await TouchAsync(owner, session, ct);
+        if (!isThere)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        if (address is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            return;
+        }
+        if (context.Request.ContentLength is not { } length)
+        {
+            context.Response.StatusCode = StatusCodes.Status411LengthRequired;
+            return;
+        }
+        // Otherwise the server refuses everything over 30 MB, before it is read.
+        context.Features.GetRequiredFeature<IHttpMaxRequestBodySizeFeature>().MaxRequestBodySize = null;
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, address + Routes.WorkspaceFile + query);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", keys.For(session));
+        // The runner can refuse before it has read anything. Without this, sending a large file then breaks off and the real
+        // answer is lost.
+        request.Headers.ExpectContinue = true;
+        request.Content = new StreamContent(context.Request.Body);
+        request.Content.Headers.ContentLength = length;
+
+        HttpResponseMessage response;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<HttpResponseMessage>? sending = null;
+        try
+        {
+            // The session must not fall asleep while the file is on its way.
+            sending = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, waiting.Token);
+            while (!sending.IsCompleted)
+            {
+                var delay = Task.Delay(SignOfLife, waiting.Token);
+                if (await Task.WhenAny(sending, delay) == sending)
+                    break;
+                await TouchAsync(owner, session, ct);
+            }
+            response = await sending;
+        }
+        catch (HttpRequestException)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+        finally
+        {
+            if (sending is not null)
+            {
+                if (!sending.IsCompleted)
+                    await waiting.CancelAsync();
+                try
+                {
+                    await sending;
+                }
+                catch (Exception)
+                {
+                    // Only to observe it before the request and its body are disposed.
+                }
+            }
+        }
+        using (response)
+        {
+            context.Response.StatusCode = response.StatusCode switch
+            {
+                HttpStatusCode.NoContent => StatusCodes.Status204NoContent,
+                HttpStatusCode.NotFound => StatusCodes.Status404NotFound,
+                HttpStatusCode.PreconditionFailed => StatusCodes.Status412PreconditionFailed,
+                HttpStatusCode.InsufficientStorage => StatusCodes.Status507InsufficientStorage,
+                _ => StatusCodes.Status503ServiceUnavailable
+            };
         }
     }
 

@@ -85,12 +85,20 @@ export function attach(form, listener) {
     };
     // Without this, the browser would leave the page and open the file.
     const over = event => {
+        if (event.defaultPrevented) {
+            form.classList.remove('drop');
+            return;
+        }
         if (!hasFiles(event)) return;
         event.preventDefault();
         form.classList.add('drop');
     };
     const left = event => { if (!event.relatedTarget) form.classList.remove('drop'); };
     const dropped = event => {
+        if (event.defaultPrevented) {
+            form.classList.remove('drop');
+            return;
+        }
         if (!hasFiles(event)) return;
         event.preventDefault();
         form.classList.remove('drop');

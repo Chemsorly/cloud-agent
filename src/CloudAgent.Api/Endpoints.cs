@@ -77,6 +77,10 @@ internal static class Endpoints
             workspaces.SendAsync(context, owner, session, Routes.WorkspaceFile, Query(path) + (most is null ? "" : $"&most={most}"),
                 answer => FileAnswer.Describe(answer, NameOf(path) ?? "file", download == true)));
 
+        browser.MapPut(Routes.SessionFile, (
+                Guid session, string? path, bool? replace, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.StoreAsync(context, owner, session, Query(path) + (replace == true ? "&replace=true" : "")));
+
         browser.MapGet(Routes.SessionArchive, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
             workspaces.SendAsync(context, owner, session, Routes.WorkspaceArchive, Query(path),
                 answer => FileAnswer.Describe(answer, $"{NameOf(path) ?? "workspace"}.zip", isDownload: true)));

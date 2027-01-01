@@ -81,7 +81,8 @@ public static partial class Routes
 
     /// <summary>
     /// GET: the file at <c>?path=</c>. Images are shown, everything else is a download, with <c>&amp;download=true</c> images too.
-    /// <c>&amp;most=N</c> cuts after N bytes. 409 when the session is asleep.
+    /// <c>&amp;most=N</c> cuts after N bytes. PUT stores the content at <c>?path=</c>, and only <c>&amp;replace=true</c>
+    /// replaces a file that is there. 409 when the session is asleep.
     /// </summary>
     public const string SessionFile = "/api/sessions/{session}/file";
 
@@ -120,7 +121,10 @@ public static partial class Routes
     public const string Look = "/look";
     /// <summary>GET: <see cref="Folder"/> for <c>?path=</c>, relative to the workspace.</summary>
     public const string WorkspaceFolder = "/workspace/folder";
-    /// <summary>GET: the file at <c>?path=</c>, with <c>&amp;most=N</c> only its first N bytes.</summary>
+    /// <summary>
+    /// GET: the file at <c>?path=</c>, with <c>&amp;most=N</c> only its first N bytes. PUT stores the content at <c>?path=</c>,
+    /// and only <c>&amp;replace=true</c> replaces a file that is there.
+    /// </summary>
     public const string WorkspaceFile = "/workspace/file";
     /// <summary>GET: the folder at <c>?path=</c> as a ZIP archive, without links.</summary>
     public const string WorkspaceArchive = "/workspace/archive";

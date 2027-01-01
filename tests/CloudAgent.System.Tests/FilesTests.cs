@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using CloudAgent.Contracts;
 using CloudAgent.TestHost;
 using Microsoft.Playwright;
@@ -224,5 +225,184 @@ public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Comp
         }
         Assert.Equal(size, read);
         Assert.True(most < 200_000_000, $"{most / 1_000_000} MB more memory");
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Files_are_uploaded_into_the_open_folder(bool phone)
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        var folder = Directory.CreateDirectory(Path.Combine(workspace, "sub")).FullName;
+        if (OperatingSystem.IsLinux())
+            File.SetUnixFileMode(folder, (UnixFileMode)0b111_111_111);
+
+        var page = await OpenAsync(session.User, $"s/{session.Id}", phone);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Files", Exact = true }).ClickAsync();
+        var files = page.GetByRole(AriaRole.Complementary, new() { Name = "Files" });
+        await Expect(files.GetByText("sub")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await files.GetByText("sub").ClickAsync();
+        await Expect(files.GetByLabel("Upload files")).ToBeVisibleAsync();
+
+        await files.GetByLabel("Upload files").SetInputFilesAsync(
+            new FilePayload { Name = "up.txt", MimeType = "text/plain", Buffer = "one"u8.ToArray() });
+        await Expect(files.GetByText("up.txt")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Steps.UntilAsync(() => Task.FromResult(File.Exists(Path.Combine(folder, "up.txt"))));
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "up.txt")));
+
+        await files.EvaluateAsync("""
+            element => {
+                const data = new DataTransfer();
+                data.items.add(new File(['by drop one'], 'drop1.txt', { type: 'text/plain' }));
+                data.items.add(new File(['by drop two'], 'drop2.txt', { type: 'text/plain' }));
+                const options = { bubbles: true, cancelable: true };
+                element.dispatchEvent(new DragEvent('dragover', { ...options, dataTransfer: data }));
+                element.dispatchEvent(new DragEvent('drop', { ...options, dataTransfer: data }));
+            }
+            """);
+        await Expect(files.GetByText("drop1.txt")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(files.GetByText("drop2.txt")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Steps.UntilAsync(() => Task.FromResult(File.Exists(Path.Combine(folder, "drop1.txt"))
+                                                  && File.Exists(Path.Combine(folder, "drop2.txt"))));
+        Assert.Equal("by drop one", File.ReadAllText(Path.Combine(folder, "drop1.txt")));
+        Assert.Equal("by drop two", File.ReadAllText(Path.Combine(folder, "drop2.txt")));
+        await Expect(page.GetByLabel("Attached files").GetByRole(AriaRole.Listitem)).ToHaveCountAsync(0);
+
+        await files.GetByLabel("Upload files").SetInputFilesAsync(
+            new FilePayload { Name = "up.txt", MimeType = "text/plain", Buffer = "two"u8.ToArray() });
+        var uploads = files.GetByLabel("Uploads");
+        await Expect(uploads.GetByText("Is there already")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "up.txt")));
+        await uploads.GetByRole(AriaRole.Button, new() { Name = "Replace" }).ClickAsync();
+        await Steps.UntilAsync(() => Task.FromResult(File.ReadAllText(Path.Combine(folder, "up.txt")) == "two"));
+        await Expect(uploads.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task A_large_upload_does_not_go_through_the_memory_of_the_api()
+    {
+        const long size = 300_000_000;
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+
+        // Both replicas and this client are one process here.
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        var most = 0L;
+        var upload = session.Browser.PutAsync(
+            $"{Routes.For(Routes.SessionFile, session.Id)}?path=large", new GeneratedContent(size));
+        while (!upload.IsCompleted)
+        {
+            most = Math.Max(most, GC.GetTotalMemory(false) - before);
+            await Task.Delay(50);
+        }
+        using var response = await upload;
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(size, new FileInfo(Path.Combine(workspace, "large")).Length);
+        Assert.True(most < 100_000_000, $"{most / 1_000_000} MB more memory");
+    }
+
+    [Fact]
+    public async Task An_upload_existing_on_the_drive_is_refused_by_the_runner()
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        File.WriteAllText(Path.Combine(workspace, "there.txt"), "old");
+        var address = $"{Routes.For(Routes.SessionFile, session.Id)}?path=there.txt";
+
+        using var refused = await session.Browser.PutAsync(address, new ByteArrayContent("new"u8.ToArray()));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(workspace, "there.txt")));
+        using var replaced = await session.Browser.PutAsync(address + "&replace=true", new ByteArrayContent("new"u8.ToArray()));
+        Assert.Equal(HttpStatusCode.NoContent, replaced.StatusCode);
+        Assert.Equal("new", File.ReadAllText(Path.Combine(workspace, "there.txt")));
+    }
+
+    [Fact]
+    public async Task An_upload_shows_progress_until_it_is_done()
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var holdFolder = false;
+        await page.RouteAsync("**/api/sessions/*/folder*", async route =>
+        {
+            if (holdFolder)
+                await Task.Delay(TimeSpan.FromMilliseconds(1500));
+            await route.ContinueAsync();
+        });
+        await page.RouteAsync("**/api/sessions/*/file*", async route =>
+        {
+            if (route.Request.Method != "PUT")
+            {
+                await route.ContinueAsync();
+                return;
+            }
+            holdFolder = true;
+            await Task.Delay(TimeSpan.FromMilliseconds(1500));
+            await route.ContinueAsync();
+        });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Files", Exact = true }).ClickAsync();
+        var files = page.GetByRole(AriaRole.Complementary, new() { Name = "Files" });
+        await Expect(files.GetByLabel("Upload files")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await files.GetByLabel("Upload files").SetInputFilesAsync(
+            new FilePayload { Name = "slow.txt", MimeType = "text/plain", Buffer = "slow"u8.ToArray() });
+        var uploads = files.GetByLabel("Uploads");
+        var progress = uploads.Locator("progress");
+        await Expect(progress).ToBeVisibleAsync(new() { Timeout = 10_000 });
+        await Expect(progress).ToHaveAttributeAsync("value", "100", new() { Timeout = 10_000 });
+        await Expect(uploads.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(0, new() { Timeout = 30_000 });
+        Assert.True(File.Exists(Path.Combine(workspace, "slow.txt")));
+    }
+
+    [Fact]
+    public async Task A_drop_on_the_files_panel_without_an_upload_button_attaches_to_the_message()
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        File.WriteAllText(Path.Combine(workspace, "shown.txt"), "shown");
+        var page = await OpenAsync(session.User, $"s/{session.Id}?files=/&file=shown.txt");
+        var files = page.GetByRole(AriaRole.Complementary, new() { Name = "Files" });
+        await Expect(files.GetByText("shown")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(files.GetByLabel("Upload files")).ToHaveCountAsync(0);
+        await files.EvaluateAsync("""
+            element => {
+                const data = new DataTransfer();
+                data.items.add(new File(['kept'], 'drop.txt', { type: 'text/plain' }));
+                const options = { bubbles: true, cancelable: true };
+                element.dispatchEvent(new DragEvent('dragover', { ...options, dataTransfer: data }));
+                element.dispatchEvent(new DragEvent('drop', { ...options, dataTransfer: data }));
+            }
+            """);
+        await Expect(page.GetByLabel("Attached files").GetByRole(AriaRole.Listitem)).ToHaveTextAsync("drop.txt");
+        Assert.False(File.Exists(Path.Combine(workspace, "drop.txt")));
+    }
+
+    private sealed class GeneratedContent(long length) : HttpContent
+    {
+        protected override bool TryComputeLength(out long computed)
+        {
+            computed = length;
+            return true;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            var buffer = new byte[81920];
+            Array.Fill(buffer, (byte)7);
+            var left = length;
+            while (left > 0)
+            {
+                var count = (int)Math.Min(left, buffer.Length);
+                await stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                left -= count;
+            }
+        }
     }
 }
