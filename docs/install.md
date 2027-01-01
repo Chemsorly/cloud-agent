@@ -88,6 +88,44 @@ Kubernetes 1.36 and Linux 6.3 on the node, and a storage driver that can do it.
 | `cloud_agent.turns` | Ended turns by `reason`, for example `Done`, `Interrupted`, `OutOfMemory`, `LimitReached`, `LoginExpired` |
 | `cloud_agent.failed_starts` | Pods that can't start, by `problem` |
 
+**Numbers for a dashboard.** `GET /status/summary` counts the sessions of all people, without the deleted ones. It wants a key of its own in the
+header `X-Status-Key`. A login doesn't count there, and the key opens nothing else. Without `status.existingSecret` the address doesn't exist.
+Make the secret, with at least 32 characters, and name it in the values:
+
+```sh
+kubectl -n cloud-agent create secret generic cloud-agent-status --from-literal=status-key="$(openssl rand -hex 32)"
+```
+
+```yaml
+# values.yaml
+status:
+  existingSecret: cloud-agent-status
+```
+
+The answer is like `{"working":1,"needsYou":0,"awake":2,"asleep":5}`:
+
+| Number | Meaning |
+|---|---|
+| `working` | Awake, and starting or in a turn. Not those in `needsYou` |
+| `needsYou` | Awake, and waiting for an answer or unable to start. Unlike "Needs you" in the app, results nobody has read don't count |
+| `awake` | All that are awake, whatever they are doing, also those that can't start. `working` and `needsYou` are parts of it |
+| `asleep` | All that are not awake. `awake` and `asleep` together are all sessions |
+
+For [Homepage](https://gethomepage.dev), the widget of a service. Homepage gets the key from its variable `HOMEPAGE_VAR_CLOUD_AGENT_STATUS_KEY`:
+
+```yaml
+widget:
+  type: customapi
+  url: https://agents.example.com/status/summary
+  headers:
+    X-Status-Key: "{{HOMEPAGE_VAR_CLOUD_AGENT_STATUS_KEY}}"
+  mappings:
+    - { field: working, label: Working, format: number }
+    - { field: needsYou, label: Needs you, format: number }
+    - { field: awake, label: Awake, format: number }
+    - { field: asleep, label: Asleep, format: number }
+```
+
 ## When something is wrong
 
 | What you see | Where to look |

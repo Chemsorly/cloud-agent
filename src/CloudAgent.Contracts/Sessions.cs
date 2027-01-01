@@ -59,3 +59,10 @@ public sealed record Machine(
 
 /// <summary>Why a pod can't start.</summary>
 public enum PodProblem { Other, NoRoom, Image, Drive }
+
+/// <summary>For a dashboard: the sessions of all people in numbers, without the deleted ones.</summary>
+/// <param name="Working">Awake, and starting or in a turn. Not those in <paramref name="NeedsYou"/>.</param>
+/// <param name="NeedsYou">Awake, and waiting for an answer or unable to start. Results nobody has read don't count.</param>
+/// <param name="Awake">All that are awake, whatever they are doing.</param>
+/// <param name="Asleep">All that are not awake.</param>
+public sealed record StatusSummary(int Working, int NeedsYou, int Awake, int Asleep);
