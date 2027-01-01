@@ -79,4 +79,18 @@ internal class AgentMapping
         var text = string.Join("\n", texts);
         return text.Length > 0 ? text : call.Text("rawOutput");
     }
+
+    /// <summary>Media type and base64 text of every picture in the result of a call.</summary>
+    public IEnumerable<(string MediaType, string Data)> PicturesOf(JsonObject call)
+    {
+        foreach (var item in call.Items("content"))
+        {
+            if (item.Text("type") != "content" || item.Text("content", "type") != "image")
+                continue;
+            var mediaType = item.Text("content", "mimeType");
+            var data = item.Text("content", "data");
+            if (mediaType is not null && data is not null)
+                yield return (mediaType, data);
+        }
+    }
 }

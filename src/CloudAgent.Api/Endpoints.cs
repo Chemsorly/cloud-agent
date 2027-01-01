@@ -122,6 +122,10 @@ internal static class Endpoints
 
         runner.MapGet(Routes.RunnerFile, (Guid session, Guid file, HttpContext context, FileStore files) =>
             files.SendToRunnerAsync(context, session, file));
+
+        runner.MapPut(Routes.RunnerFile, (
+                Guid session, Guid file, HttpRequest request, FileStore files, CancellationToken ct) =>
+            files.StorePictureAsync(session, file, request, ct));
     }
 
     public static void MapController(this WebApplication app) =>

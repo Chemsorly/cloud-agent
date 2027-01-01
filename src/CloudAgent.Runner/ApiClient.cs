@@ -33,14 +33,31 @@ internal sealed class ApiClient(HttpClient http, RunnerSettings settings, ILogge
     public Task<byte[]> ReadFileAsync(Guid file, CancellationToken ct) => SendAsync(
         HttpMethod.Get, Routes.For(Routes.RunnerFile, settings.Session, file), null, response => response.Content.ReadAsByteArrayAsync(ct), ct);
 
+    /// <returns>False when the API refused the picture, for example because it is too large or has an unknown type.</returns>
+    public async Task<bool> StorePictureAsync(Guid id, string mediaType, byte[] content, CancellationToken ct)
+    {
+        try
+        {
+            await SendAsync(
+                HttpMethod.Put, Routes.For(Routes.RunnerFile, settings.Session, id),
+                () => new ByteArrayContent(content) { Headers = { ContentType = new MediaTypeHeaderValue(mediaType) } },
+                _ => Task.FromResult(true), ct);
+            return true;
+        }
+        catch (RunnerRefusedException)
+        {
+            return false;
+        }
+    }
+
     public static string Json<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, ContractJson.Options);
 
     private Task<T> SendAsync<T>(HttpMethod method, string route, string? json, CancellationToken ct) => SendAsync(
-        method, Routes.For(route, settings.Session), json,
+        method, Routes.For(route, settings.Session), json is null ? null : () => new StringContent(json, Encoding.UTF8, "application/json"),
         async response => (await response.Content.ReadFromJsonAsync<T>(ContractJson.Options, ct))!, ct);
 
     private async Task<T> SendAsync<T>(
-        HttpMethod method, string address, string? json, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
+        HttpMethod method, string address, Func<HttpContent>? content, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
     {
         var pause = TimeSpan.FromMilliseconds(100);
         for (var attempt = 1; ; attempt++)
@@ -48,8 +65,8 @@ internal sealed class ApiClient(HttpClient http, RunnerSettings settings, ILogge
             try
             {
                 using var request = new HttpRequestMessage(method, address);
-                if (json is not null)
-                    request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                if (content is not null)
+                    request.Content = content();
                 using var response = await http.SendAsync(request, ct);
                 if (response.IsSuccessStatusCode)
                     return await read(response);

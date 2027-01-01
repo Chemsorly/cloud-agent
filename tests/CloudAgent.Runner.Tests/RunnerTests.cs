@@ -275,3 +275,173 @@ public sealed class SettingsTests
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(runner.Drive, "workspace")));
     }
 }
+
+public sealed class PictureTests
+{
+    private static readonly byte[] Png = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    private static async Task<string> WorkspaceAsync(RunnerProcess runner)
+    {
+        var workspace = Path.Combine(runner.Drive, "workspace");
+        await runner.UntilAsync(r => r.LookAsync().Result == 204 && Directory.Exists(workspace));
+        return workspace;
+    }
+
+    [Fact]
+    public async Task A_picture_of_a_tool_is_stored()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("picture");
+
+        var log = await runner.TurnsAsync(1);
+        var call = log.OfType<ToolCall>().Last(c => c.Pictures is { Count: > 0 });
+        var picture = Assert.Single(call.Pictures!);
+        Assert.Equal(Png, runner.Files[picture.File]);
+        Assert.Equal("image/png", runner.PictureTypes[picture.File]);
+    }
+
+    [Fact]
+    public async Task Pictures_in_a_text_are_stored()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var workspace = await WorkspaceAsync(runner);
+        File.WriteAllBytes(Path.Combine(workspace, "my plot.png"), Png);
+        var full = Path.Combine(workspace, "plot.png");
+        File.WriteAllBytes(full, Png);
+
+        var urls = new[] { "my%20plot.png", full, $"file://{full}" };
+        for (var i = 0; i < urls.Length; i++)
+        {
+            runner.Prompt($"say ![plot]({urls[i]})");
+            var log = await runner.TurnsAsync(i + 1);
+            var text = log.OfType<AgentText>().Last();
+            var picture = Assert.Single(text.Pictures!);
+            Assert.Equal(urls[i], picture.Source);
+            Assert.Equal(Png, runner.Files[picture.File]);
+            Assert.Equal("image/png", runner.PictureTypes[picture.File]);
+        }
+    }
+
+    [Fact]
+    public async Task Pictures_outside_or_unsupported_are_not_stored()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var workspace = await WorkspaceAsync(runner);
+        var outside = Path.Combine(runner.Drive, "secret.png");
+        File.WriteAllBytes(outside, Png);
+        File.WriteAllBytes(Path.Combine(workspace, "plot.svg"), "<svg/>"u8.ToArray());
+        File.CreateSymbolicLink(Path.Combine(workspace, "link.png"), outside);
+
+        runner.Prompt($"""
+            say ![a](../secret.png) ![b]({outside}) ![c](link.png) ![d](plot.svg) ![e](missing.png) ![f](https://example.com/plot.png)
+            """);
+        var log = await runner.TurnsAsync(1);
+
+        Assert.Null(Assert.Single(log.OfType<AgentText>()).Pictures);
+        Assert.Empty(runner.Files);
+    }
+
+    [Fact]
+    public async Task A_refused_picture_does_not_end_the_turn()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.RefusePictures = true);
+        var workspace = await WorkspaceAsync(runner);
+        File.WriteAllBytes(Path.Combine(workspace, "plot.png"), Png);
+
+        runner.Prompt("picture");
+        var log = await runner.TurnsAsync(1);
+        Assert.Equal(TurnEnd.Done, log.OfType<TurnEnded>().Last().Reason);
+        Assert.Null(log.OfType<ToolCall>().Last().Pictures);
+
+        runner.Prompt("say ![plot](plot.png)");
+        log = await runner.TurnsAsync(2);
+        Assert.Equal(TurnEnd.Done, log.OfType<TurnEnded>().Last().Reason);
+        Assert.Null(log.OfType<AgentText>().Last().Pictures);
+        Assert.Empty(runner.Files);
+    }
+
+    [Fact]
+    public async Task A_picture_is_sent_again_after_a_transient_failure()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.FailPictureOnce = true);
+        runner.Prompt("picture");
+
+        var log = await runner.TurnsAsync(1);
+        var call = log.OfType<ToolCall>().Last(c => c.Pictures is { Count: > 0 });
+        var picture = Assert.Single(call.Pictures!);
+        Assert.Equal(Png, runner.Files[picture.File]);
+        Assert.Equal("image/png", runner.PictureTypes[picture.File]);
+    }
+
+    [Fact]
+    public async Task A_refused_picture_leaves_the_others_of_a_call()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.RefusePictureContent = [1, 2, 3]);
+        runner.Prompt("pictures");
+
+        var log = await runner.TurnsAsync(1);
+        Assert.Equal(TurnEnd.Done, log.OfType<TurnEnded>().Last().Reason);
+        var call = log.OfType<ToolCall>().Last();
+        var picture = Assert.Single(call.Pictures!);
+        Assert.Equal(Png, runner.Files[picture.File]);
+        Assert.Single(runner.Files);
+    }
+
+    [Fact]
+    public async Task Pictures_in_a_text_are_distinct_and_at_most_ten()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var workspace = await WorkspaceAsync(runner);
+        for (var i = 0; i < 11; i++)
+            File.WriteAllBytes(Path.Combine(workspace, $"{i}.png"), Png);
+
+        runner.Prompt("say ![a](0.png) ![a](0.png)");
+        var log = await runner.TurnsAsync(1);
+        Assert.Single(Assert.Single(log.OfType<AgentText>()).Pictures!);
+        Assert.Single(runner.Files);
+
+        runner.Prompt("say " + string.Join(' ', Enumerable.Range(0, 11).Select(i => $"![p{i}]({i}.png)")));
+        log = await runner.TurnsAsync(2);
+        Assert.Equal(10, log.OfType<AgentText>().Last().Pictures!.Count);
+        Assert.Equal(11, runner.Files.Count);
+    }
+
+    [Fact]
+    public async Task A_picture_over_the_limit_in_a_text_is_left_out()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var workspace = await WorkspaceAsync(runner);
+        using (var file = File.Create(Path.Combine(workspace, "large.png")))
+            file.SetLength(Picture.MostBytes + 1);
+
+        runner.Prompt("say ![large](large.png)");
+        var log = await runner.TurnsAsync(1);
+        Assert.Null(Assert.Single(log.OfType<AgentText>()).Pictures);
+        Assert.Empty(runner.Files);
+    }
+
+    [Fact]
+    public async Task Pictures_in_a_thought_are_left_alone()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        var workspace = await WorkspaceAsync(runner);
+        File.WriteAllBytes(Path.Combine(workspace, "plot.png"), Png);
+
+        runner.Prompt("thought");
+        var log = await runner.TurnsAsync(1);
+        Assert.Equal("![plot](plot.png)", Assert.Single(log.OfType<AgentThought>()).Text);
+        Assert.Empty(runner.Files);
+    }
+
+    [Fact]
+    public async Task A_broken_text_does_not_end_the_turn_or_the_runner()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("say " + new string('>', 10_000) + " x");
+        runner.Prompt("tool");
+
+        var log = await runner.TurnsAsync(2);
+        Assert.Equal([TurnEnd.Done, TurnEnd.Done], log.OfType<TurnEnded>().Select(e => e.Reason));
+    }
+}

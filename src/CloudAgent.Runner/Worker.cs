@@ -79,7 +79,8 @@ internal sealed class Worker(
         ];
 
         var chat = new Chat(mapping, time);
-        var sender = new Sender(api, chat, startId, secrets);
+        var pictures = new Pictures(api, workspace, settings, loggers.CreateLogger<Pictures>());
+        var sender = new Sender(api, chat, pictures, startId, secrets);
         using var recorder = new AcpRecorder(Path.Combine(settings.Own, "acp.jsonl"), secrets, time, RawMessages);
         await using var agent = new AgentSession(settings, mapping, user, new Attachments(api, settings), chat, recorder, loggers.CreateLogger<AgentSession>());
         agent.ChooseModel(session.Model);

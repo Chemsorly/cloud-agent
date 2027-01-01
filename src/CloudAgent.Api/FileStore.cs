@@ -18,6 +18,8 @@ internal sealed class FileStore(NpgsqlDataSource database)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
         await using var connection = await database.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await connection.ExecuteAsync("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner.Id], ct);
         // Attached, but never sent.
         await connection.ExecuteAsync("delete from files where session is null and created_at < now() - interval '1 day'", [], ct);
         var together = (await connection.QueryAsync(
@@ -31,6 +33,43 @@ internal sealed class FileStore(NpgsqlDataSource database)
         await connection.ExecuteAsync(
             "insert into files (id, owner, name, media_type, size, content) values ($1, $2, $3, $4, $5, $6) on conflict do nothing",
             [id, owner.Id, NameOnly(name), request.ContentType ?? "application/octet-stream", size, content], ct);
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>A picture the agent shows, stored for the session and its owner.</summary>
+    public async Task<IResult> StorePictureAsync(Guid session, Guid id, HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength is not { } size)
+            return Results.StatusCode(StatusCodes.Status411LengthRequired);
+        if (Images.ExtensionOf(request.ContentType) is not { } extension)
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        if (size > Picture.MostBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        await using var connection = await database.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var owner = (await connection.QueryAsync(
+            "select owner from sessions where id = $1", [session], r => r.GetString(0), ct)).SingleOrDefault();
+        if (owner is null)
+            return Results.NotFound();
+        await connection.ExecuteAsync("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner], ct);
+        var together = (await connection.QueryAsync(
+            "select coalesce(sum(size), 0)::bigint from files where owner = $1 and id <> $2", [owner, id],
+            r => r.GetInt64(0), ct)).Single();
+        // Half of the room stays free, so an agent with many screenshots can't take what a person wants to attach.
+        if (together + size > AttachedFile.MostBytesTogether / 2)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        var content = new byte[size];
+        await request.Body.ReadExactlyAsync(content, ct);
+        await connection.ExecuteAsync(
+            """
+            insert into files (id, owner, session, name, media_type, size, content)
+            select $1, owner, id, $3, $4, $5, $6 from sessions where id = $2
+            on conflict do nothing
+            """, [id, session, "picture" + extension, request.ContentType, size, content], ct);
+        await transaction.CommitAsync(ct);
         return Results.NoContent();
     }
 

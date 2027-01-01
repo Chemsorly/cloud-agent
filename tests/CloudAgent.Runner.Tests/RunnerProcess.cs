@@ -36,6 +36,8 @@ internal sealed class RunnerProcess : IAsyncDisposable
     private Process? _process;
     private long _item;
     private int _turns;
+    private int _refusePictures;
+    private int _failPictureOnce;
 
     private RunnerProcess()
     {
@@ -89,6 +91,28 @@ internal sealed class RunnerProcess : IAsyncDisposable
                 return new Inbox([.. _inbox]);
         });
         _api.MapGet(Routes.RunnerFile, (Guid file) => Files.TryGetValue(file, out var content) ? Results.Bytes(content) : Results.NotFound());
+        _api.MapPut(Routes.RunnerFile, async (Guid file, HttpRequest request) =>
+        {
+            byte[] content;
+            if (request.ContentLength is { } length)
+            {
+                content = new byte[length];
+                await request.Body.ReadExactlyAsync(content);
+            }
+            else
+            {
+                using var memory = new MemoryStream();
+                await request.Body.CopyToAsync(memory);
+                content = memory.ToArray();
+            }
+            if (RefusePictures || (RefusePictureContent is { } refused && content.AsSpan().SequenceEqual(refused)))
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            if (Interlocked.Exchange(ref _failPictureOnce, 0) > 0)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            PictureTypes[file] = request.ContentType ?? "";
+            Files[file] = content;
+            return Results.NoContent();
+        });
         _look = new HttpClient { BaseAddress = new Uri($"http://localhost:{_port}") };
         _look.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Key);
     }
@@ -102,8 +126,40 @@ internal sealed class RunnerProcess : IAsyncDisposable
     public ModelChoice? Model { get; set; }
     public UserSettings? Settings { get; set; }
 
-    /// <summary>What people have attached.</summary>
+    /// <summary>What people have attached, and the pictures the runner stores.</summary>
     public ConcurrentDictionary<Guid, byte[]> Files { get; } = [];
+
+    /// <summary>The media type the runner sent with each picture.</summary>
+    public ConcurrentDictionary<Guid, string> PictureTypes { get; } = [];
+
+    /// <summary>Answers every picture with 413.</summary>
+    public bool RefusePictures
+    {
+        get => Volatile.Read(ref _refusePictures) > 0;
+        set => Volatile.Write(ref _refusePictures, value ? 1 : 0);
+    }
+
+    public bool RefusePicture
+    {
+        get => RefusePictures;
+        set => RefusePictures = value;
+    }
+
+    public bool RefuseFiles
+    {
+        get => RefusePictures;
+        set => RefusePictures = value;
+    }
+
+    /// <summary>The next picture is answered with 503, the one after that is stored.</summary>
+    public bool FailPictureOnce
+    {
+        get => Volatile.Read(ref _failPictureOnce) > 0;
+        set => Interlocked.Exchange(ref _failPictureOnce, value ? 1 : 0);
+    }
+
+    /// <summary>Pictures with these bytes are answered with 413.</summary>
+    public byte[]? RefusePictureContent { get; set; }
 
     /// <summary>Called like the API does it.</summary>
     public HttpClient Http => _look;
