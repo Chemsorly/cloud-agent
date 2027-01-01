@@ -1,0 +1,64 @@
+# Sends the code and the test coverage to SonarQube Cloud: https://sonarcloud.io/project/overview?id=Chemsorly_cloud-agent
+# What is left out, and why, is in SonarQube.Analysis.xml.
+name: SonarQube
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sonar:
+    # Forks don't get the token, so there is nothing to do for them.
+    if: (github.event.pull_request.head.repo.full_name || github.repository) == 'Chemsorly/cloud-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # says since when a line exists, so what is new code
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('Directory.Packages.props', 'global.json', '**/*.csproj') }}
+          restore-keys: nuget-
+
+      - name: Begin
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          dotnet tool restore
+          dotnet sonarscanner begin /k:Chemsorly_cloud-agent /o:chemsorly /s:"$PWD/SonarQube.Analysis.xml" /d:sonar.token="$SONAR_TOKEN"
+
+      - name: Build
+        run: dotnet build CloudAgent.slnx --nologo
+
+      # The same tests as in the job "test" of ci.yml. Not the ones with browsers and with a cluster: they are slow, and the code in the
+      # browser and in the images can't be measured from here. The files are named, so that they are prepared before the start: the runner
+      # is a process of its own that doesn't let itself be measured while it runs.
+      - name: Test
+        run: >
+          dotnet coverage collect --output-format xml --output coverage.xml
+          --include-files "tests/*/bin/Debug/net11.0/CloudAgent.*.dll"
+          --include-files "tests/*/bin/Debug/net11.0/cloud-agent-runner.dll"
+          dotnet test CloudAgent.slnx --no-build --nologo --filter "FullyQualifiedName!~CloudAgent.System&FullyQualifiedName!~CloudAgent.Cluster"
+        env:
+          DOTNET_COVERAGE_TELEMETRY_OPTOUT: '1'
+
+      - name: End
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
