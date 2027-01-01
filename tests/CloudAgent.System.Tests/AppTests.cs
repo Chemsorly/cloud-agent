@@ -156,6 +156,58 @@ public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunn
         await Expect(page.GetByText("Try again")).ToHaveCountAsync(0);
     }
 
+    [Fact]
+    public async Task The_theme_can_be_chosen_and_stays()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}", colors: ColorScheme.Light);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Dark mode" }).ClickAsync();
+        await Expect(page.Locator("body")).ToHaveCSSAsync("background-color", "rgb(16, 16, 23)");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Light mode" })).ToBeVisibleAsync();
+
+        await page.ReloadAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Light mode" })).ToBeVisibleAsync();
+        Assert.Equal("rgb(16, 16, 23)", await page.EvaluateAsync<string>("() => getComputedStyle(document.body).backgroundColor"));
+    }
+
+    [Fact]
+    public async Task Light_can_be_chosen_on_a_dark_device()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}", colors: ColorScheme.Dark);
+        var toDark = page.GetByRole(AriaRole.Button, new() { Name = "Dark mode" });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Light mode" }).ClickAsync();
+        await Expect(page.Locator("body")).ToHaveCSSAsync("background-color", "rgb(246, 247, 249)");
+        await Expect(toDark).ToBeVisibleAsync();
+
+        await page.ReloadAsync();
+        await Expect(toDark).ToBeVisibleAsync();
+        await Expect(page.Locator("body")).ToHaveCSSAsync("background-color", "rgb(246, 247, 249)");
+    }
+
+    [Fact]
+    public async Task Without_a_choice_the_theme_follows_the_device()
+    {
+        var page = await OpenAsync($"user-{Guid.NewGuid():N}", colors: ColorScheme.Light);
+        var body = page.Locator("body");
+        var toDark = page.GetByRole(AriaRole.Button, new() { Name = "Dark mode" });
+        var toLight = page.GetByRole(AriaRole.Button, new() { Name = "Light mode" });
+        await Expect(toDark).ToBeVisibleAsync();
+
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
+        await Expect(toLight).ToBeVisibleAsync();
+        await Expect(body).ToHaveCSSAsync("background-color", "rgb(16, 16, 23)");
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Light });
+        await Expect(toDark).ToBeVisibleAsync();
+        await Expect(body).ToHaveCSSAsync("background-color", "rgb(246, 247, 249)");
+
+        // A choice stays, whatever the device does.
+        await toDark.ClickAsync();
+        await Expect(toLight).ToBeVisibleAsync();
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Light });
+        await Expect(toLight).ToBeVisibleAsync();
+        await Expect(body).ToHaveCSSAsync("background-color", "rgb(16, 16, 23)");
+    }
+
     [Theory, InlineData(false, ColorScheme.Light), InlineData(false, ColorScheme.Dark), InlineData(true, ColorScheme.Light), InlineData(true, ColorScheme.Dark)]
     public async Task Every_page_fits_on_the_screen(bool phone, ColorScheme colors)
     {

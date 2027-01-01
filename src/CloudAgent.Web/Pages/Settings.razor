@@ -205,7 +205,7 @@
         try
         {
             // Texts that were not sent.
-            await Js.InvokeVoidAsync("localStorage.clear");
+            await Js.InvokeVoidAsync("cloudAgent.forgetTexts");
         }
         catch (JSException)
         {

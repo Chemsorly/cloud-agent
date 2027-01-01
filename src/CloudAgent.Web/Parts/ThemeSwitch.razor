@@ -1,0 +1,69 @@
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+
+<button type="button" class="foot-item" @onclick="SwitchAsync"><Icon Name="@(_isDark ? "sun" : "moon")" />@(_isDark ? "Light mode" : "Dark mode")</button>
+
+@code {
+    private DotNetObjectReference<ThemeSwitch>? _self;
+    private IJSObjectReference? _device;
+    private bool _isDark;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _self = DotNetObjectReference.Create(this);
+        try
+        {
+            _device = await Js.InvokeAsync<IJSObjectReference>("cloudAgent.onScheme", _self);
+        }
+        catch (JSException)
+        {
+            // Then the text doesn't follow the device.
+        }
+        await OnScheme();
+    }
+
+    [JSInvokable]
+    public async Task OnScheme()
+    {
+        try
+        {
+            _isDark = await Js.InvokeAsync<bool>("cloudAgent.isDark");
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            // Then the text stays as it is.
+        }
+    }
+
+    private async Task SwitchAsync()
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("cloudAgent.setTheme", _isDark ? "light" : "dark");
+            _isDark = !_isDark;
+        }
+        catch (JSException)
+        {
+            // Then nothing changes.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // The layout goes when a login has ended, and its listener would stay.
+        try
+        {
+            if (_device is not null)
+            {
+                await _device.InvokeVoidAsync("stop");
+                await _device.DisposeAsync();
+            }
+        }
+        catch (JSException)
+        {
+            // The page is going away.
+        }
+        _self?.Dispose();
+    }
+}

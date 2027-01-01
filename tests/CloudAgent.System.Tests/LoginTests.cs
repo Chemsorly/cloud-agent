@@ -139,6 +139,21 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     }
 
     [Fact]
+    public async Task Signing_out_forgets_unsent_texts_and_keeps_the_theme()
+    {
+        var page = await OpenAsync("/new", "alice");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Dark mode" }).ClickAsync();
+        await page.GetByLabel("Task").FillAsync("Half a thought");
+        await page.WaitForFunctionAsync("() => localStorage.getItem('unsent new') === 'Half a thought'");
+
+        await page.GotoAsync($"{_system.Address}/settings");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await Expect(page.GetByText("You are signed out")).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        Assert.Null(await page.EvaluateAsync<string?>("() => localStorage.getItem('unsent new')"));
+        Assert.Equal("dark", await page.EvaluateAsync<string?>("() => localStorage.getItem('theme')"));
+    }
+
+    [Fact]
     public async Task A_link_from_another_site_signs_nobody_out()
     {
         var page = await OpenAsync("/new", "alice");
