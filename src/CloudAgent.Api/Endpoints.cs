@@ -27,9 +27,10 @@ internal static class Endpoints
 
         browser.MapPut(Routes.Machine, async (
                 Guid session, Owner owner, Machine machine, SessionStore store, CancellationToken ct) =>
-            await store.ChangeMachineAsync(owner, session, machine, ct) is var (outcome, problem) && problem is not null
-                ? Problem(problem)
-                : Answer(outcome));
+        {
+            var (outcome, problem) = await store.ChangeMachineAsync(owner, session, machine, ct);
+            return problem is null ? Answer(outcome) : Problem(problem);
+        });
 
         browser.MapGet(Routes.Settings, (Owner owner, SettingsStore store, CancellationToken ct) => store.ForBrowserAsync(owner, ct));
 
