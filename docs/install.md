@@ -91,6 +91,21 @@ Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yam
 **Sudo** is off. With `sessions.root.allowed` a session can become root in its container. It then runs in a user namespace, which needs
 Kubernetes 1.36 and Linux 6.3 on the node, and a storage driver that can do it.
 
+## Check an image
+
+Every image is signed by the workflow that built it, with [cosign](https://github.com/sigstore/cosign). This shows that it comes from this
+repository, and wasn't pushed by somebody with a stolen login. It needs no key and no account:
+
+```sh
+docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.7 verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/Chemsorly/cloud-agent/.github/workflows/images.yml@refs/heads/main \
+  docker.io/chemsorly/cloud-agent:cloud-agent-api-latest
+```
+
+The same for `cloud-agent-controller-latest` and `cloud-agent-session-claude-latest`. A version is signed with its tag: for
+`cloud-agent-api-1.2.3`, put `refs/tags/v1.2.3` in place of `refs/heads/main`.
+
 ## Keep it running
 
 - **Backup:** the database has the chats, the drives have the files. Take snapshots of both.
