@@ -1,7 +1,7 @@
 // The view stays where somebody is reading, and follows new messages only when it is at the end.
 export function follow(box, listener) {
     const content = box.firstElementChild;
-    let atEnd = true, height = 0, isLoading = false, hasOlder = true;
+    let atEnd = true, height = 0, space = 0, isLoading = false, hasOlder = true;
     const toEnd = () => { box.scrollTop = box.scrollHeight; };
 
     // Older messages come before somebody reaches the top. What is on the screen stays there.
@@ -14,7 +14,15 @@ export function follow(box, listener) {
             requestAnimationFrame(() => { isLoading = false; loadOlder(); });
         }
     };
+    const fit = () => {
+        const grown = box.scrollHeight - height;
+        [height, space] = [box.scrollHeight, box.clientHeight];
+        if (atEnd) toEnd();
+        else if (isLoading) box.scrollTop += grown;
+    };
     const scrolled = () => {
+        // The end has moved away, nobody has scrolled: the browser tells about the scrolling before it tells about the new size.
+        if (atEnd && (box.scrollHeight !== height || box.clientHeight !== space)) return fit();
         const now = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
         if (now !== atEnd) {
             atEnd = now;
@@ -22,12 +30,7 @@ export function follow(box, listener) {
         }
         loadOlder();
     };
-    const resized = new ResizeObserver(() => {
-        const grown = box.scrollHeight - height;
-        height = box.scrollHeight;
-        if (atEnd) toEnd();
-        else if (isLoading) box.scrollTop += grown;
-    });
+    const resized = new ResizeObserver(fit);
 
     box.addEventListener('scroll', scrolled, { passive: true });
     resized.observe(box);

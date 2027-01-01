@@ -57,6 +57,12 @@ public sealed class GalleryTests : IAsyncLifetime
         await page.EvaluateAsync("document.getElementById('more').click()");
         await Expect(page.GetByText("Something new at the end.")).ToBeInViewportAsync();
 
+        // Also when something grows just after the view has moved.
+        await chat.EvaluateAsync("c => { c.scrollTop -= 1; c.firstElementChild.style.paddingBottom = '300px'; }");
+        await page.WaitForTimeoutAsync(300);
+        Assert.InRange(await chat.EvaluateAsync<int>("c => Math.round(c.scrollHeight - c.scrollTop - c.clientHeight)"), 0, 2);
+        await Expect(page.GetByLabel("To the newest message")).ToHaveCountAsync(0);
+
         await chat.EvaluateAsync("c => c.scrollTop -= 3000");
         await Expect(page.GetByLabel("To the newest message")).ToBeVisibleAsync();
         var place = await chat.EvaluateAsync<int>("c => Math.round(c.scrollTop)");
