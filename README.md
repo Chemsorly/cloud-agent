@@ -3,9 +3,32 @@
 Self-hosted agent sessions in the browser: start a task, turn the device off, and go on from any other device.
 
 Each session runs in its own throwaway pod on Kubernetes and keeps its files on a drive of its own. When nobody needs it, the pod
-goes away and the drive stays. The first supported agent is Claude Code, on your own subscription; OpenCode comes next.
+goes away and the drive stays. The next message starts a new pod, and the agent still knows everything.
 
-**Status:** under construction. How it is installed is in [docs/install.md](docs/install.md).
+- **Nothing runs on your device.** The work goes on without a browser. Every device shows the same chat, also in the middle of an answer.
+- **The list shows what needs you:** questions, results you haven't seen, and sessions that can't start.
+- **Files:** attach some, look through those of a session, and download them.
+- **Each session has its own machine:** CPU, memory, drive and processor type.
+- **Your instructions, MCP servers and variables** are in every session. With a token in `GH_TOKEN`, `git` can use GitHub.
+- **Closed off:** sessions reach the internet, but not your private network.
+
+The agent is Claude Code, on your own subscription or an API key. OpenCode is planned.
+
+**Status:** a personal project to play around with. It works, but there is no support, and things change without notice.
+There is no licence.
+
+## Try it
+
+Without a cluster, a login or a subscription: everything runs on one machine with a small scripted agent, and is gone when it ends. It needs
+the .NET 11 SDK, Docker and Linux (on Windows: WSL).
+
+```sh
+dotnet run --project tests/CloudAgent.Local
+```
+
+Then open http://localhost:8080. The first word of a message picks what the agent does, for example `tool`, `question` or `count 50 100`.
+
+For real use on a cluster, see [docs/install.md](docs/install.md).
 
 ## Projects
 
