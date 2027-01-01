@@ -243,7 +243,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
             row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
             row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
-            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used")), ct);
+            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
+            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

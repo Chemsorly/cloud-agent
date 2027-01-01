@@ -63,4 +63,16 @@ public sealed class ChatExportTests
             """.ReplaceLineEndings("\n"), ChatExport.ToMarkdown("Repair", turns));
         Assert.Equal("I'll look.\n\nDone.\n\n- one\n", ChatExport.AnswerOf(turns[0]));
     }
+
+    [Fact]
+    public void Falling_asleep_over_a_question_is_no_interruption()
+    {
+        var question = new Question("q1", "Which colour?", [], AskingState.Open);
+        var turn = Turns(new TurnStarted(new Prompt(Guid.NewGuid(), "Paint")), question, new TurnEnded(TurnEnd.Interrupted)).Single();
+
+        Assert.True(turn.HasOnlyWaited);
+        Assert.DoesNotContain("Interrupted", ChatExport.ToMarkdown("Paint", [turn]));
+        Assert.False(Turns(new TurnStarted(new Prompt(Guid.NewGuid(), "Paint")), question, new AgentText("m1", "Meanwhile"),
+            new TurnEnded(TurnEnd.Interrupted)).Single().HasOnlyWaited);
+    }
 }

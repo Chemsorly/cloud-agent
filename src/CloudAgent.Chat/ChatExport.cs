@@ -38,7 +38,7 @@ public static class ChatExport
                         break;
                 }
             }
-            if (turn.End is { Data: TurnEnded { Reason: not TurnEnd.Done } end })
+            if (turn.End is { Data: TurnEnded { Reason: not TurnEnd.Done } end } && !turn.HasOnlyWaited)
                 text.Append($"\n*{Words.Of(end).Title}*\n");
         }
         return text.ToString();

@@ -12,7 +12,11 @@ public sealed record NewSince(long Seq, DateTimeOffset Time);
 /// <param name="End">Null while the turn runs, or when the end is not known yet.</param>
 public sealed record ChatTurn(
     string Key, ChatItem? Prompt, IReadOnlyList<TurnPart> Work, IReadOnlyList<TurnPart> Parts, ChatItem? End,
-    long LastSeq);
+    long LastSeq)
+{
+    /// <summary>The pod went while the agent waited for an answer. Nothing was cut off, and the answer can still be given.</summary>
+    public bool HasOnlyWaited => End?.Data is TurnEnded { Reason: TurnEnd.Interrupted } && Work.Concat(Parts).LastOrDefault() is AskingPart;
+}
 
 /// <summary>Neighbours of the same kind. Steps in a row share one box.</summary>
 public abstract record TurnPart(string Key);
