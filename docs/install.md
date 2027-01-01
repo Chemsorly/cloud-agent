@@ -3,7 +3,7 @@
 ## What it needs
 
 - **Kubernetes** with a network plugin that enforces network policies. Without that, sessions can reach your private network.
-- **Postgres** 18, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
+- **Postgres** 18 or 19, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
 - **A login server** with OpenID Connect, for example Keycloak.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
