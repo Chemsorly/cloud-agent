@@ -126,6 +126,9 @@ dialog p { font-size: 14px; }
 .settings section { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .settings section + section { border-top: 1px solid var(--border); padding-top: 22px; }
 .settings p { font-size: 14px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
 .items { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .items li { display: flex; align-items: center; gap: 6px; padding: 9px 8px 9px 14px; }
 .items li + li { border-top: 1px solid var(--border); }
@@ -156,7 +159,7 @@ dialog p { font-size: 14px; }
 .lim .full progress::-moz-progress-bar { background: var(--bad); }
 
 .side-foot { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--border); padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); flex: none; }
-.foot-item { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.foot-item { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 13.5px; font-weight: 600; text-decoration: none; }
 .foot-item:hover { background: var(--alt); color: var(--text); }
 
 @media (max-width: 760px) {

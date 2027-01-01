@@ -1,0 +1,56 @@
+@page "/about"
+@using System.Runtime.InteropServices
+@inject SessionListFeed Feed
+@implements IDisposable
+
+<PageTitle>About</PageTitle>
+<Header Title="About" />
+<div class="scroll">
+    <div class="page settings">
+        <p>Agent sessions that go on when your device is off.</p>
+        <section>
+            <h3>Version</h3>
+            <dl class="facts">
+                <dt>Commit</dt>
+                <dd>
+                    @if (AppVersion.IsCommit)
+                    {
+                        <a class="link" href="https://github.com/Chemsorly/cloud-agent/commit/@AppVersion.Own" target="_blank" rel="noopener noreferrer">@(AppVersion.Own[..7])</a>
+                    }
+                    else
+                    {
+                        @AppVersion.Own
+                    }
+                </dd>
+                <dt>.NET</dt>
+                <dd>@RuntimeInformation.FrameworkDescription</dd>
+            </dl>
+        </section>
+        @if (Feed.Sessions is { } sessions)
+        {
+            var asleep = sessions.Count(s => s.State == SessionState.Asleep);
+            <section>
+                <h3>Sessions</h3>
+                <dl class="facts">
+                    <dt>All</dt>
+                    <dd>@sessions.Count</dd>
+                    <dt>Awake</dt>
+                    <dd>@(sessions.Count - asleep)</dd>
+                    <dt>Asleep</dt>
+                    <dd>@asleep</dd>
+                </dl>
+            </section>
+        }
+        <section>
+            <h3>Links</h3>
+            <p><a class="link" href="https://github.com/Chemsorly/cloud-agent" target="_blank" rel="noopener noreferrer">Source code</a></p>
+            <p><a class="link" href="https://github.com/Chemsorly/cloud-agent/blob/main/docs/install.md" target="_blank" rel="noopener noreferrer">Guide for installing</a></p>
+        </section>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Feed.Changed += StateHasChanged;
+
+    public void Dispose() => Feed.Changed -= StateHasChanged;
+}
