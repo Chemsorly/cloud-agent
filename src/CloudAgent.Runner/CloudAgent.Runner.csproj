@@ -3,6 +3,9 @@
     <AssemblyName>cloud-agent-runner</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Markdig" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../CloudAgent.Acp/CloudAgent.Acp.csproj" />
     <ProjectReference Include="../CloudAgent.Contracts/CloudAgent.Contracts.csproj" />
   </ItemGroup>

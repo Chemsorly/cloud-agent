@@ -37,6 +37,10 @@
                     {
                         <p class="cut">The output was longer. The agent has seen all of it.</p>
                     }
+                    @foreach (var picture in call.Pictures ?? [])
+                    {
+                        <img class="picture" src="@Routes.For(Routes.File, picture.File)" alt="Picture from @call.Title" loading="lazy">
+                    }
                     break;
             }
         </Inside>
@@ -71,7 +75,8 @@ else
 
     protected override void OnParametersSet() => _hasInside = Of.Steps.Count > 0 || Of.Item.Data switch
     {
-        ToolCall call => !string.IsNullOrWhiteSpace(call.Output) || call.Diffs is { Count: > 0 } || ShowsInput(call) || IsLong(call),
+        ToolCall call => !string.IsNullOrWhiteSpace(call.Output) || call.Diffs is { Count: > 0 } || ShowsInput(call) || IsLong(call)
+            || call.Pictures is { Count: > 0 },
         AgentThought or OtherMessage => true,
         _ => false
     };

@@ -6,7 +6,7 @@ namespace CloudAgent.Runner;
 /// Brings the chat to the API, one batch after the other. A batch is repeated until the API has it; the agent works on in the
 /// meantime.
 /// </summary>
-internal sealed class Sender(ApiClient api, Chat chat, Guid startId, IReadOnlyList<string> secrets)
+internal sealed class Sender(ApiClient api, Chat chat, Pictures pictures, Guid startId, IReadOnlyList<string> secrets)
 {
     private const int MostEvents = 200;
     private const string Mask = "[hidden]";
@@ -64,10 +64,11 @@ internal sealed class Sender(ApiClient api, Chat chat, Guid startId, IReadOnlyLi
                     _handled.Clear();
                     _waiting.Clear();
                 }
-                var (events, draft) = chat.Take(MostEvents);
+                var (events, draft, contents) = chat.Take(MostEvents);
                 more = events.Count == MostEvents;
+                var sent = await pictures.ApplyAsync(events, contents, ct);
 
-                var json = ApiClient.Json(new RunnerBatch(startId, ++number, events, draft, handled));
+                var json = ApiClient.Json(new RunnerBatch(startId, ++number, sent, draft, handled));
                 foreach (var secret in _secrets)
                     json = json.Replace(secret, Mask, StringComparison.Ordinal);
                 var result = await api.SendBatchAsync(json, ct);

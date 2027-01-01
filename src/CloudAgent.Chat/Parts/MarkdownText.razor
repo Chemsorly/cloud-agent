@@ -11,14 +11,16 @@
     /// <summary>Still being written.</summary>
     [Parameter] public bool IsDraft { get; set; }
 
+    [Parameter] public IReadOnlyList<Picture>? Pictures { get; set; }
+
     private IReadOnlyList<string> _pieces = [];
-    private (string, bool) _shown;
+    private (string, bool, IReadOnlyList<Picture>?) _shown;
 
     protected override void OnParametersSet()
     {
-        if (_shown == (Text, IsDraft))
+        if (_shown == (Text, IsDraft, Pictures))
             return;
-        _shown = (Text, IsDraft);
-        _pieces = SafeMarkdown.ToHtml(Text, IsDraft);
+        _shown = (Text, IsDraft, Pictures);
+        _pieces = SafeMarkdown.ToHtml(Text, IsDraft, Pictures);
     }
 }

@@ -76,7 +76,7 @@
             switch (part)
             {
                 case TextPart { Item: { Data: AgentText text } item }:
-                    <MarkdownText @key="part.Key" Text="@text.Text" IsDraft="item.IsDraft" />
+                    <MarkdownText @key="part.Key" Text="@text.Text" IsDraft="item.IsDraft" Pictures="text.Pictures" />
                     break;
                 case AskingPart { Item.Data: Asking asking }:
                     <AskCard @key="part.Key" Of="asking" OnAnswer="OnAnswer" />

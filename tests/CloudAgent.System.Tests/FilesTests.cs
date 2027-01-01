@@ -145,6 +145,48 @@ public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Comp
         await Expect(page.GetByLabel("Message")).ToBeVisibleAsync();
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task A_picture_of_the_agent_is_in_the_chat_also_while_the_session_sleeps(bool phone)
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        File.WriteAllBytes(Path.Combine(workspace, "plot.png"), Png);
+
+        var said = await session.PromptAsync("say ![plot](plot.png)");
+        await _system.EndOfAsync(session, said);
+        var drawn = await session.PromptAsync("picture");
+        await _system.EndOfAsync(session, drawn);
+        await session.SqlAsync("update sessions set last_activity = now() - interval '1 day' where id = $1");
+        await _system.UntilStateAsync(session, SessionState.Asleep);
+        File.Delete(Path.Combine(workspace, "plot.png"));
+
+        var page = await OpenAsync(session.User, $"s/{session.Id}", phone);
+        await page.WaitForFunctionAsync("() => document.querySelector('.picture')?.naturalWidth === 1");
+        await page.Locator(".steps summary").Filter(new() { HasText = "Picture" }).First.ClickAsync();
+        await page.WaitForFunctionAsync("() => [...document.querySelectorAll('.picture')].filter(i => i.naturalWidth === 1).length === 2");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-picture-{(phone ? "phone" : "desktop")}") });
+    }
+
+    [Fact]
+    public async Task A_picture_arrives_in_an_open_chat()
+    {
+        var session = await _system.NewSessionAsync("model");
+        await _system.EndOfAsync(session, session.FirstPrompt);
+        var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
+        File.WriteAllBytes(Path.Combine(workspace, "plot.png"), Png);
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+
+        var said = await session.PromptAsync("say ![plot](plot.png)");
+        await _system.EndOfAsync(session, said);
+        await page.WaitForFunctionAsync("() => document.querySelector('.picture')?.naturalWidth === 1");
+
+        var drawn = await session.PromptAsync("picture");
+        await _system.EndOfAsync(session, drawn);
+        await page.Locator(".steps summary").Filter(new() { HasText = "Picture" }).First.ClickAsync();
+        await page.WaitForFunctionAsync("() => [...document.querySelectorAll('.picture')].filter(i => i.naturalWidth === 1).length === 2");
+    }
+
     /// <summary>The browser runs in a container, so the file has to be fetched from there.</summary>
     private static async Task<string> PathOf(IDownload download)
     {

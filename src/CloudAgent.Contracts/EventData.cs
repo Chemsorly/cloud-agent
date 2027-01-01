@@ -43,7 +43,7 @@ public sealed record TurnEnded(TurnEnd Reason, string? Detail = null) : EventDat
 public enum TurnEnd { Unknown, Done, Cancelled, Interrupted, Failed, LimitReached, LoginExpired, OutOfMemory }
 
 /// <param name="Text">The whole message so far, as Markdown.</param>
-public sealed record AgentText(string Id, string Text) : EventData;
+public sealed record AgentText(string Id, string Text, IReadOnlyList<Picture>? Pictures = null) : EventData;
 
 /// <param name="Text">The whole thought so far, as Markdown.</param>
 public sealed record AgentThought(string Id, string Text) : EventData;
@@ -55,7 +55,15 @@ public sealed record AgentThought(string Id, string Text) : EventData;
 /// <param name="ParentId">The call of the subagent this one belongs to.</param>
 public sealed record ToolCall(
     string Id, ToolKind Kind, string Name, string Title, ToolState State, JsonElement? Input = null, string? Output = null,
-    bool? OutputCut = null, IReadOnlyList<FileDiff>? Diffs = null, string? ParentId = null) : EventData;
+    bool? OutputCut = null, IReadOnlyList<FileDiff>? Diffs = null, string? ParentId = null,
+    IReadOnlyList<Picture>? Pictures = null) : EventData;
+
+/// <summary>A picture the agent shows. Its content is stored like an attached file.</summary>
+/// <param name="Source">The address in the Markdown of a text, exactly as it is there. Null for a picture from a tool.</param>
+public sealed record Picture(Guid File, string? Source = null)
+{
+    public const long MostBytes = 10 * 1024 * 1024;
+}
 
 public enum ToolKind { Other, Read, Search, Change, Command, Web, Mcp, Subagent }
 
