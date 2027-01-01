@@ -339,8 +339,6 @@
         var status = await TransmitAsync(upload);
         if (_isGone || !_uploads.Contains(upload))
             return true;
-        upload.IsSending = false;
-        upload.Progress = 0;
         return await ApplyAsync(upload, status);
     }
 

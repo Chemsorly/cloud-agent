@@ -284,6 +284,13 @@ public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Comp
         await _system.EndOfAsync(session, session.FirstPrompt);
         var workspace = Path.Combine(_system.Cluster.DriveOf(session.Id), "workspace");
         var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var holdFolder = false;
+        await page.RouteAsync("**/api/sessions/*/folder*", async route =>
+        {
+            if (holdFolder)
+                await Task.Delay(TimeSpan.FromMilliseconds(1500));
+            await route.ContinueAsync();
+        });
         await page.RouteAsync("**/api/sessions/*/file*", async route =>
         {
             if (route.Request.Method != "PUT")
@@ -291,9 +298,9 @@ public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Comp
                 await route.ContinueAsync();
                 return;
             }
-            var response = await route.FetchAsync();
+            holdFolder = true;
             await Task.Delay(TimeSpan.FromMilliseconds(1500));
-            await route.FulfillAsync(new() { Response = response });
+            await route.ContinueAsync();
         });
         await page.GetByRole(AriaRole.Link, new() { Name = "Files", Exact = true }).ClickAsync();
         var files = page.GetByRole(AriaRole.Complementary, new() { Name = "Files" });
