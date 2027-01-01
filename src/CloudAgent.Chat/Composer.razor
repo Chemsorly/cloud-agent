@@ -103,7 +103,9 @@
     public void OnStored(string address, int status)
     {
         foreach (var file in Files!.List.Select(a => a.File).Where(f => address.StartsWith(Routes.For(Routes.File, f.Id))).ToList())
-            Files.Finish(file.Id, status is >= 200 and < 300);
+            Files.Finish(file.Id, status is >= 200 and < 300 ? null
+                : status == 413 ? "No room for more files, delete a session you don't need"
+                : "Not uploaded, attach it again");
         StateHasChanged();
     }
 

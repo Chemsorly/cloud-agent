@@ -17,12 +17,17 @@ internal sealed class FileStore(NpgsqlDataSource database)
         if (size > AttachedFile.MostBytes)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
-        var content = new byte[size];
-        await request.Body.ReadExactlyAsync(content, ct);
         await using var connection = await database.OpenConnectionAsync(ct);
         // Attached, but never sent.
         await connection.ExecuteAsync("delete from files where session is null and created_at < now() - interval '1 day'", [], ct);
+        var together = (await connection.QueryAsync(
+            "select coalesce(sum(size), 0)::bigint from files where owner = $1 and id <> $2", [owner.Id, id],
+            r => r.GetInt64(0), ct)).Single();
+        if (together + size > AttachedFile.MostBytesTogether)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
+        var content = new byte[size];
+        await request.Body.ReadExactlyAsync(content, ct);
         await connection.ExecuteAsync(
             "insert into files (id, owner, name, media_type, size, content) values ($1, $2, $3, $4, $5, $6) on conflict do nothing",
             [id, owner.Id, NameOnly(name), request.ContentType ?? "application/octet-stream", size, content], ct);

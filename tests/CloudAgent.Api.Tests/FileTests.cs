@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
 using CloudAgent.Contracts;
 using CloudAgent.TestHost;
 
@@ -48,6 +50,41 @@ public sealed class FileTests(ApiFixture api)
         var answer = await SendAsync(session, new AttachedFile(Guid.NewGuid(), "a", "b", 1));
         Assert.Equal((HttpStatusCode.BadRequest, "An attached file is not there any more. Attach it again."),
             (answer.StatusCode, await answer.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task All_files_of_one_person_together_have_a_limit()
+    {
+        var session = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, Guid.NewGuid(), "small"u8.ToArray()));
+        await session.SqlAsync($"update files set size = {AttachedFile.MostBytesTogether - 10} where owner = (select owner from sessions where id = $1)");
+
+        var ten = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
+        await AssertRefusedWithoutReadingBodyAsync(session.User, Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
+
+        var other = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(other, Guid.NewGuid(), new byte[1]));
+    }
+
+    /// <summary>Sends a Content-Length and no body: a read would wait for it instead of answering.</summary>
+    private async Task AssertRefusedWithoutReadingBodyAsync(string user, Guid id)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, api.Replicas[0].PublicPort);
+        await using var stream = tcp.GetStream();
+        var request = $"PUT {Routes.For(Routes.File, id)}?name=a.txt HTTP/1.1\r\n" +
+            $"Host: localhost:{api.Replicas[0].PublicPort}\r\n" +
+            $"{Routes.OwnHeader}: 1\r\n{TestLogin.Header}: {user}\r\n" +
+            "Content-Length: 1\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync(timeout.Token);
+        Assert.NotNull(statusLine);
+        Assert.StartsWith("HTTP/1.1 413", statusLine);
     }
 
     [Theory, InlineData("a.html", "text/html"), InlineData("a.svg", "image/svg+xml"), InlineData("a.png", "text/html")]
