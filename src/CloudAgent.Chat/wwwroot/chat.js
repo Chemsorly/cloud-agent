@@ -5,14 +5,15 @@ export function follow(box, listener) {
     const toEnd = () => { box.scrollTop = box.scrollHeight; };
 
     // Older messages come before somebody reaches the top. What is on the screen stays there.
-    const loadOlder = async () => {
+    const loadOlder = () => {
         if (isLoading || !hasOlder || box.scrollTop > 800) return;
         isLoading = true;
-        try {
-            hasOlder = await listener.invokeMethodAsync('OnTop');
-        } finally {
+        const loaded = isMore => {
+            hasOlder = isMore;
             requestAnimationFrame(() => { isLoading = false; loadOlder(); });
-        }
+        };
+        // It fails when the page was left meanwhile. Trying again would then never end.
+        listener.invokeMethodAsync('OnTop').then(loaded, () => loaded(false));
     };
     const fit = () => {
         const grown = box.scrollHeight - height;
