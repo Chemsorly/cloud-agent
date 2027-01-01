@@ -7,6 +7,7 @@
     private DotNetObjectReference<ThemeSwitch>? _self;
     private IJSObjectReference? _device;
     private bool _isDark;
+    private bool _isGone;
 
     protected override async Task OnInitializedAsync()
     {
@@ -19,7 +20,10 @@
         {
             // Then the text doesn't follow the device.
         }
-        await OnScheme();
+        if (_isGone)
+            await DisposeAsync();
+        else
+            await OnScheme();
     }
 
     [JSInvokable]
@@ -52,6 +56,7 @@
     public async ValueTask DisposeAsync()
     {
         // The layout goes when a login has ended, and its listener would stay.
+        _isGone = true;
         try
         {
             if (_device is not null)

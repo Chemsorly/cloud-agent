@@ -31,6 +31,8 @@
     private IJSObjectReference? _scroll;
     private bool _isAtEnd = true;
     private bool _isLoading;
+    /// <summary>A page can be left while its script is still loading.</summary>
+    private bool _isGone;
 
     [Parameter, EditorRequired] public required ChatLog Log { get; set; }
 
@@ -67,12 +69,15 @@
         try
         {
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/CloudAgent.Chat/chat.js");
-            _scroll = await _module.InvokeAsync<IJSObjectReference>("follow", _box, _self);
+            if (!_isGone)
+                _scroll = await _module.InvokeAsync<IJSObjectReference>("follow", _box, _self);
         }
         catch (JSException)
         {
             // Everything can still be read, only the view doesn't follow.
         }
+        if (_isGone)
+            await DisposeAsync();
     }
 
     [JSInvokable]
@@ -124,6 +129,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _isGone = true;
         try
         {
             await CallAsync("stop");

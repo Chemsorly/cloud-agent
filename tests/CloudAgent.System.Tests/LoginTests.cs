@@ -63,6 +63,33 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     }
 
     [Fact]
+    public async Task The_page_behind_the_way_in_goes_without_an_error()
+    {
+        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null);
+        var errors = new List<string>();
+        page.Console += (_, message) =>
+        {
+            if (message.Text.Contains("Exception"))
+                errors.Add(message.Text);
+        };
+        // Its script comes when the page is gone already.
+        var isGone = new TaskCompletionSource();
+        await page.RouteAsync("**/chat*.js", async route =>
+        {
+            await isGone.Task;
+            await route.ContinueAsync();
+        });
+        var script = page.WaitForRequestFinishedAsync(new() { Predicate = request => request.Url.Contains("/chat.") && request.Url.EndsWith(".js") });
+        await page.ReloadAsync();
+        await Expect(Button(page)).ToBeVisibleAsync();
+        isGone.SetResult();
+        await script;
+        await Task.Delay(500);
+
+        Assert.Empty(errors);
+    }
+
+    [Fact]
     public async Task When_the_login_has_ended_the_page_says_so_and_keeps_the_text()
     {
         var page = await OpenAsync("/new", "alice");
