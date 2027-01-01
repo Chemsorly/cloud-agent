@@ -33,5 +33,5 @@ app.MapPost(Routes.Look, (Worker worker) =>
     return Results.NoContent();
 });
 app.MapWorkspace();
-app.Run();
+await app.RunAsync();
 return Environment.ExitCode;

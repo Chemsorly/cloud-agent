@@ -141,7 +141,7 @@ internal static class Phases
 
         var pushed = p.Notifications.LastOrDefault(n => n.Method == "quota/status_update").Parameters;
         var asked = await p.Client.RequestAsync("quota/status", new JsonObject()).WaitAsync(CallTimeout);
-        string Meters(JsonElement status) => status.ValueKind != JsonValueKind.Object ? "nothing" : string.Join(", ",
+        static string Meters(JsonElement status) => status.ValueKind != JsonValueKind.Object ? "nothing" : string.Join(", ",
             status.GetProperty("pools").EnumerateArray()
                 .Where(pool => pool.TryGetProperty("meters", out _))
                 .SelectMany(pool => pool.GetProperty("meters").EnumerateArray())
