@@ -80,6 +80,9 @@ public sealed class MenuTests(WithoutRunners fixture) : PageTests, IClassFixture
     public async Task Limits_are_shown_with_their_age_and_reset()
     {
         var session = await _system.NewSessionAsync();
+        // A login of their own for both: the limits of the installation are the same for everybody else here.
+        await session.StoreLoginAsync("own-key");
+        await session.StartRunnerAsync();
         await session.BeginTurnAsync();
         var page = await OpenAsync(session.User, $"s/{session.Id}");
         var limits = page.GetByLabel("Limits of the subscriptions");
@@ -100,6 +103,8 @@ public sealed class MenuTests(WithoutRunners fixture) : PageTests, IClassFixture
         await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("It can be used again:");
 
         var other = await _system.NewSessionAsync();
+        await other.StoreLoginAsync("own-key");
+        await other.StartRunnerAsync();
         await other.SendAsync(Event(null, new Account(LoginState.Valid,
             [new AccountLimit("five_hour", "Session", 42, now.AddHours(-1)), new AccountLimit("seven_day", "Week", 18, now.AddDays(3))])) with { Time = now.AddHours(-3) });
         page = await OpenAsync(other.User, $"s/{other.Id}");

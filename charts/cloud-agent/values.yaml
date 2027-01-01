@@ -87,7 +87,8 @@ agents:
   claude:
     # Empty: the image that was built together with the Controller.
     image: ""
-    # All values of this secret become variables of the pod, for example CLAUDE_CODE_OAUTH_TOKEN.
+    # The login for everybody who has none of their own. All values of this secret become variables of the agent, for example
+    # CLAUDE_CODE_OAUTH_TOKEN. After a change, the API has to be restarted. Empty: everybody needs their own.
     loginSecret: ""
 
 sessions:

@@ -1,5 +1,7 @@
 @page "/settings"
 @inject Api Api
+@inject SessionListFeed Feed
+@implements IDisposable
 
 <Title Of="Settings" />
 <Header Title="Settings" />
@@ -12,6 +14,30 @@
         @if (_problem is not null)
         {
             <Note Kind="bad" Title="That didn't work" Text="@_problem" />
+        }
+        @if (Feed.Offer is { } offer)
+        {
+            <section>
+                <h3>Logins</h3>
+                <p class="muted">An agent works with your own login. Without one it gets the login of the installation, if there is one.</p>
+                <ul class="items">
+                    @foreach (var agent in offer.Agents)
+                    {
+                        <li @key="agent.Id">
+                            <div><b>@SessionWords.AgentName(agent.Id)</b><span class="muted">@Describe(agent.Login)</span></div>
+                            @if (KindsOf(agent.Id) is [var kind, ..])
+                            {
+                                var isOwn = agent.Login?.Source == LoginSource.Own;
+                                <button type="button" class="btn" aria-label="@($"{(isOwn ? "Replace your" : "Add a")} login for {SessionWords.AgentName(agent.Id)}")" @onclick="() => _login = new LoginEdit(agent.Id) { Kind = agent.Login?.Kind ?? kind }">@(isOwn ? "Replace" : "Add yours")</button>
+                                @if (isOwn)
+                                {
+                                    <button type="button" class="icon" title="Remove" aria-label="Remove your login for @SessionWords.AgentName(agent.Id)" @onclick="() => RemoveLoginAsync(agent.Id)"><Icon Name="close" /></button>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
         }
         @if (_stored is not null)
         {
@@ -62,6 +88,32 @@
         }
     </div>
 </div>
+@if (_login is { } login)
+{
+    <Dialog Title="@($"Your login for {SessionWords.AgentName(login.Agent)}")" OnSave="StoreLoginAsync" OnClose="Close" CanSave="!string.IsNullOrWhiteSpace(login.Value)">
+        @if (KindsOf(login.Agent) is { Count: > 1 } kinds)
+        {
+            <label class="lab">Kind
+                <select class="field" @bind="login.Kind">
+                    @foreach (var kind in kinds)
+                    {
+                        <option value="@kind">@KindName(kind)</option>
+                    }
+                </select></label>
+        }
+        <label class="lab">@(login.Kind == LoginKind.Subscription ? "Token" : "Key")
+            <textarea class="field" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="login.Value" @bind:event="oninput"></textarea></label>
+        @if (login is { Agent: "claude", Kind: LoginKind.Subscription })
+        {
+            <p class="muted">Run <code>claude setup-token</code> on a computer with a browser. It shows a token that works for a year.</p>
+        }
+        <p class="muted">It is stored encrypted, not shown again, and hidden in chats. Your agents can read it.</p>
+        @if (_dialogProblem is not null)
+        {
+            <p class="problem" role="alert">@_dialogProblem</p>
+        }
+    </Dialog>
+}
 @if (_variable is { } edited)
 {
     <Dialog Title="@(edited.IsStored ? $"Replace {edited.Name}" : "Add variable")" OnSave="StoreVariableAsync" OnClose="Close"
@@ -133,11 +185,16 @@
     private string? _problem;
 
     // The dialogs. Null: not open.
+    private LoginEdit? _login;
     private ServerEdit? _server;
     private ValueEdit? _variable;
     private string? _dialogProblem;
 
-    protected override Task OnInitializedAsync() => ReadAsync(isFirst: true);
+    protected override Task OnInitializedAsync()
+    {
+        Feed.Changed += StateHasChanged;
+        return ReadAsync(isFirst: true);
+    }
 
     private async Task ReadAsync(bool isFirst = false)
     {
@@ -178,7 +235,49 @@
             Close();
     }
 
-    private void Close() => (_server, _variable, _dialogProblem) = (null, null, null);
+    private void Close() => (_login, _server, _variable, _dialogProblem) = (null, null, null, null);
+
+    /// <summary>The feed then brings which login counts.</summary>
+    private async Task StoreLoginAsync()
+    {
+        try
+        {
+            _dialogProblem = await Api.StoreLoginAsync(_login!.Agent, new NewLogin(_login.Kind, _login.Value));
+        }
+        catch (HttpRequestException)
+        {
+            _dialogProblem = Unreachable;
+        }
+        if (_dialogProblem is null)
+            Close();
+    }
+
+    private async Task RemoveLoginAsync(string agent)
+    {
+        _problem = null;
+        try
+        {
+            await Api.RemoveLoginAsync(agent);
+        }
+        catch (HttpRequestException)
+        {
+            _problem = Unreachable;
+        }
+    }
+
+    private static List<LoginKind> KindsOf(string agent) => [.. Enum.GetValues<LoginKind>().Where(k => NewLogin.VariableOf(agent, k) is not null)];
+
+    private static string KindName(LoginKind? kind) => kind == LoginKind.Subscription ? "Subscription" : "API key";
+
+    private static string? Describe(AgentLogin? login) => login?.Source switch
+    {
+        LoginSource.Own => $"{KindName(login.Kind)}, yours since {login.SetAt?.ToLocalTime():d MMM yyyy}",
+        LoginSource.Installation => "The login of the installation",
+        LoginSource.None => "No login, so its sessions can't start",
+        _ => null
+    };
+
+    public void Dispose() => Feed.Changed -= StateHasChanged;
 
     /// <returns>What is wrong.</returns>
     private async Task<string?> TryAsync(UserSettings settings)
@@ -196,6 +295,13 @@
         }
         await ReadAsync();
         return null;
+    }
+
+    private sealed class LoginEdit(string agent)
+    {
+        public string Agent => agent;
+        public LoginKind Kind { get; set; }
+        public string Value { get; set; } = "";
     }
 
     private sealed class ValueEdit

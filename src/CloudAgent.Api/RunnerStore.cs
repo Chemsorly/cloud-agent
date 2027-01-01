@@ -4,7 +4,7 @@ using Npgsql;
 namespace CloudAgent.Api;
 
 /// <summary>What the runner reports, and what it gets to do. The runner has shown the key of the session.</summary>
-internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore settings)
+internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore settings, AgentLogins logins)
 {
     /// <returns><see cref="Outcome.Conflict"/> when the pod is about to be deleted.</returns>
     public async Task<(Outcome, RunnerSession?)> StartAsync(Guid id, RunnerStart start, CancellationToken ct)
@@ -15,6 +15,9 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
         if (!session.Awake || session.Restart == Restart.Now)
             return (Outcome.Conflict, null);
 
+        var (own, login) = start.TakesLogin == true ? await logins.ForRunnerAsync(session.Connection, session.Owner, session.Agent, ct) : (null, null);
+        session.Login = own;
+        TimeSpan? waited = null;
         // The same start again only means that our answer got lost.
         if (session.RunnerStart != start.StartId)
         {
@@ -22,17 +25,17 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
             session.RunnerStart = start.StartId;
             session.RunnerBatch = 0;
             session.HasStarted = true;
-            var waited = DateTimeOffset.UtcNow - session.WokenAt;
+            waited = DateTimeOffset.UtcNow - session.WokenAt;
             session.WokenAt = null;
             // From now on the home directory holds programs for this processor.
             session.Machine = session.Machine with { Architecture = session.Machine.Architecture ?? start.Architecture };
-            await session.SaveAsync(ct);
-            if (waited is { } duration)
-                Metrics.WokeUp(session.Agent, duration);
         }
+        await session.SaveAsync(ct);
+        if (waited is { } duration)
+            Metrics.WokeUp(session.Agent, duration);
         return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
             session.Model is { } model ? new ModelChoice(model, session.Effort) : null,
-            await settings.ForRunnerAsync(session.Connection, session.Owner, session.Servers, ct)));
+            await settings.ForRunnerAsync(session.Connection, session.Owner, session.Servers, ct), login));
     }
 
     /// <returns><see cref="Outcome.Conflict"/> when another start of the runner has taken over.</returns>
@@ -129,22 +132,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
                 return true;
 
             case Account account:
-                // What a new pod doesn't know yet must not wipe what another one has found out.
-                await session.Connection.ExecuteAsync(
-                    """
-                    insert into logins (owner, agent, account, updated_at, limits_at)
-                    values ($1, $2, jsonb_strip_nulls($3::jsonb), $4, case when $5 then $4 end)
-                    on conflict (owner, agent) do update set
-                        account = logins.account || case when $6 then excluded.account else excluded.account - 'login' end,
-                        updated_at = excluded.updated_at,
-                        limits_at = case when $5 and excluded.account->'limits' is distinct from logins.account->'limits'
-                            then excluded.updated_at else logins.limits_at end
-                    where logins.updated_at <= excluded.updated_at
-                    """,
-                    [
-                        session.Owner, session.Agent, entry.Data.GetRawText(), entry.Time.ToUniversalTime(), account.Limits is not null,
-                        account.Login != LoginState.Unknown
-                    ], ct);
+                await AgentLogins.ReportAsync(session, entry, account, ct);
                 return true;
         }
 

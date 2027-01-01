@@ -61,6 +61,10 @@
     {
         <div class="empty">
             <p>The session is asleep. Its files can be shown once it is awake, that takes about 20 seconds.</p>
+            @if (_wakeProblem is not null)
+            {
+                <p class="problem" role="alert">@_wakeProblem</p>
+            }
             <button type="button" class="btn primary" @onclick="WakeAsync">Wake up and show files</button>
         </div>
     }
@@ -176,6 +180,7 @@
     private Folder? _folder;
     private Shown? _text;
     private string? _problem;
+    private string? _wakeProblem;
     private object? _loaded;
     private ElementReference _panel;
     private DotNetObjectReference<FilesPanel>? _self;
@@ -268,11 +273,11 @@
     {
         try
         {
-            await Api.WakeAsync(Of.Id);
+            _wakeProblem = await Api.WakeAsync(Of.Id);
         }
         catch (HttpRequestException)
         {
-            _problem = Unreachable;
+            _wakeProblem = Unreachable;
         }
     }
 

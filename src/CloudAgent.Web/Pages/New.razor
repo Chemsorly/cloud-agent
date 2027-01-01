@@ -23,6 +23,7 @@
                 }
             </div>
         }
+        <NoLogin Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == Agent)" />
         <Composer Label="Task" Text="@_text" TextChanged="KeepAsync" OnSend="StartAsync" SendLabel="Start" Files="_files"
                   Placeholder="Describe the task. You can close the browser once it is sent.">
             <ModelPicks Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == Agent)" Value="Model" ValueChanged="m => (_model, _isModelPicked) = (m, true)" />
