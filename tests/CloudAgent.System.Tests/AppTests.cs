@@ -157,6 +157,33 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
     }
 
     [Fact]
+    public async Task A_chat_that_was_left_asks_for_nothing_any_more()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        await session.SendAsync([.. Enumerable.Range(1, 700).Select(i => Event(1, new AgentText($"m{i}", $"Text {i}")))]);
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await Expect(page.Locator(".say").Last).ToBeInViewportAsync();
+        var problems = new List<string>();
+        page.PageError += (_, error) => problems.Add(error);
+        var (asked, goOn) = (new TaskCompletionSource(), new TaskCompletionSource());
+        await page.RouteAsync("**/events?before=*", async route =>
+        {
+            asked.TrySetResult();
+            await goOn.Task;
+            await route.ContinueAsync();
+        });
+
+        await page.Locator(".chat").EvaluateAsync("c => c.scrollTop = 0");
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await page.GetByRole(AriaRole.Link, new() { Name = "New session" }).ClickAsync();
+        await Expect(page.Locator(".chat")).ToHaveCountAsync(0);
+        await page.RunAndWaitForResponseAsync(() => { goOn.SetResult(); return Task.CompletedTask; }, "**/events?before=*");
+        await page.WaitForTimeoutAsync(500);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public async Task A_text_that_was_not_sent_is_still_there_later()
     {
         var session = await _system.NewSessionAsync();
