@@ -50,6 +50,37 @@ public sealed class FileTests(ApiFixture api)
             (answer.StatusCode, await answer.Content.ReadAsStringAsync()));
     }
 
+    [Fact]
+    public async Task All_files_of_one_person_together_have_a_limit()
+    {
+        var session = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, Guid.NewGuid(), "small"u8.ToArray()));
+        await session.SqlAsync($"update files set size = {AttachedFile.MostBytesTogether - 10} where owner = (select owner from sessions where id = $1)");
+
+        var ten = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
+        using (var refused = new HttpRequestMessage(HttpMethod.Put, $"{Routes.For(Routes.File, Guid.NewGuid())}?name=a.txt")
+        {
+            Content = new UnreadableContent(),
+            Headers = { ExpectContinue = true }
+        })
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await session.Browser.SendAsync(refused)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
+
+        var other = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(other, Guid.NewGuid(), new byte[1]));
+    }
+
+    private sealed class UnreadableContent : HttpContent
+    {
+        public UnreadableContent() => Headers.ContentLength = 1;
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new InvalidOperationException("The body must not be read.");
+
+        protected override bool TryComputeLength(out long length) => (length = 1) > 0;
+    }
+
     [Theory, InlineData("a.html", "text/html"), InlineData("a.svg", "image/svg+xml"), InlineData("a.png", "text/html")]
     public async Task A_file_is_never_a_page(string name, string type)
     {
