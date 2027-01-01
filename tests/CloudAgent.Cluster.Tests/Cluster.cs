@@ -12,7 +12,7 @@ namespace CloudAgent.Cluster.Tests;
 /// </summary>
 public sealed class Cluster
 {
-    private const string K3sImage = "rancher/k3s:v1.36.8-k3s1";
+    private const string K3sImage = "rancher/k3s:v1.37.4-k3s1";
     private const string HelmImage = "alpine/helm:4.3.3";
     private static readonly string[] Images =
     [
