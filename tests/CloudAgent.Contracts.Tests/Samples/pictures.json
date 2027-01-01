@@ -1,0 +1,7 @@
+{
+  "entries": [
+    { "seq": 1, "time": "2026-12-30T20:59:20+00:00", "turn": 1, "type": "text", "data": { "id": "m1", "text": "![plot](plot.png)", "pictures": [ { "file": "6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a01", "source": "plot.png" } ] } },
+    { "seq": 2, "time": "2026-12-30T20:59:21+00:00", "turn": 1, "type": "tool", "data": { "id": "c1", "kind": "read", "name": "Read", "title": "Read screen.png", "state": "done", "pictures": [ { "file": "6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a02" } ] } }
+  ],
+  "calls": {}
+}

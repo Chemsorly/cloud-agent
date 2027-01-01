@@ -85,7 +85,8 @@ async Task HandleAsync(JsonNode message)
             cancelled.GetOrAdd((string)p["sessionId"]!, _ => new()).TrySetResult();
             break;
         case "session/prompt":
-            await PromptAsync(message, ((string?)p["prompt"]![0]!["text"] ?? "parts").Split(' ')[0]);
+            var text = (string?)p["prompt"]![0]!["text"] ?? "parts";
+            await PromptAsync(message, text.Split(' ')[0], text);
             break;
         default:
             if (message["id"] is not null)
@@ -94,11 +95,33 @@ async Task HandleAsync(JsonNode message)
     }
 }
 
-async Task PromptAsync(JsonNode message, string what)
+async Task PromptAsync(JsonNode message, string what, string prompt)
 {
     var stop = "end_turn";
     switch (what)
     {
+        case "say":
+            Say(prompt.Contains(' ') ? prompt[(prompt.IndexOf(' ') + 1)..] : "");
+            break;
+        case "picture":
+            var png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+            Update("""{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Picture","kind":"other","status":"pending"}""");
+            Update($$$"""
+                {"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed",
+                 "content":[{"type":"content","content":{"type":"image","data":"{{{png}}}","mimeType":"image/png"}}]}
+                """);
+            break;
+        case "pictures":
+            Update("""{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Pictures","kind":"other","status":"pending"}""");
+            Update("""
+                {"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed",
+                 "content":[{"type":"content","content":{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","mimeType":"image/png"}},
+                            {"type":"content","content":{"type":"image","data":"AQID","mimeType":"image/png"}}]}
+                """);
+            break;
+        case "thought":
+            Update("""{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"![plot](plot.png)"}}""");
+            break;
         case "text":
             for (var i = 0; i < 200; i++)
                 Update($$$"""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{{{i}}} "}}""");
@@ -225,7 +248,8 @@ string Options() => $$"""
 void Say(string text) =>
     Update(new JsonObject
     {
-        ["sessionUpdate"] = "agent_message_chunk", ["content"] = new JsonObject { ["type"] = "text", ["text"] = text }
+        ["sessionUpdate"] = "agent_message_chunk",
+        ["content"] = new JsonObject { ["type"] = "text", ["text"] = text }
     }.ToJsonString());
 
 void Update(string update) =>

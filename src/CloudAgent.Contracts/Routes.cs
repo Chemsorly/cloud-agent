@@ -108,7 +108,11 @@ public static partial class Routes
     public const string RunnerBatches = "/runner/{session}/batches";
     /// <summary>GET: <see cref="Inbox"/>.</summary>
     public const string RunnerInbox = "/runner/{session}/inbox";
-    /// <summary>GET: the content of an <see cref="AttachedFile"/>.</summary>
+    /// <summary>
+    /// GET: the content of an <see cref="AttachedFile"/> or a picture. PUT: stores a picture for the session's owner, answered with
+    /// 204. 411 without a length, 415 for another type, 413 when it is too large or the files of the owner together would exceed
+    /// half of the limit.
+    /// </summary>
     public const string RunnerFile = "/runner/{session}/files/{file}";
 
     // API to runner, in the pod, with the same key.

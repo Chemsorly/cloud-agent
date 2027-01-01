@@ -271,6 +271,110 @@ public sealed class MappingTests
         Assert.InRange(input.Value.GetRawText().Length, 9_000, 12_000);
     }
 
+    [Fact]
+    public void A_picture_of_a_tool_keeps_its_id()
+    {
+        var chat = NewChat("claude");
+        const string update = """
+            {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+             "content":[{"type":"content","content":{"type":"image","data":"AQID","mimeType":"image/png"}}]}
+            """;
+        Update(chat, update);
+        Update(chat, update);
+
+        var (events, _, pictures) = chat.Take(1000);
+        var call = Assert.Single(events.Select(e => e.Read()).OfType<ToolCall>());
+        var picture = Assert.Single(call.Pictures!);
+        Assert.Equal(new byte[] { 1, 2, 3 }, pictures[picture.File].Content);
+        Assert.Equal("image/png", pictures[picture.File].MediaType);
+        Assert.Empty(chat.Take(1000).Pictures);
+
+        var other = NewChat("claude");
+        Update(other, update);
+        var otherCall = Assert.Single(other.Take(1000).Events.Select(e => e.Read()).OfType<ToolCall>());
+        Assert.NotEqual(picture.File, Assert.Single(otherCall.Pictures!).File);
+    }
+
+    [Theory]
+    [InlineData("not base64!", "image/png")]
+    [InlineData("AQID", "image/svg+xml")]
+    public void A_broken_picture_of_a_tool_is_left_out(string data, string type)
+    {
+        var chat = NewChat("claude");
+        Update(chat, $$$"""
+            {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+             "content":[{"type":"content","content":{"type":"image","data":"{{{data}}}","mimeType":"{{{type}}}"}}]}
+            """);
+
+        var (events, _, pictures) = chat.Take(1000);
+        var call = Assert.Single(events.Select(e => e.Read()).OfType<ToolCall>());
+        Assert.Null(call.Pictures);
+        Assert.Empty(pictures);
+    }
+
+    [Fact]
+    public void Pictures_of_a_call_stay_until_its_last_entry_is_taken()
+    {
+        var chat = NewChat("claude", turn: false);
+        Update(chat, """
+            {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+             "content":[{"type":"content","content":{"type":"image","data":"AQID","mimeType":"image/png"}}]}
+            """);
+        Update(chat, """
+            {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+             "content":[{"type":"content","content":{"type":"image","data":"AQID","mimeType":"image/png"}},
+                         {"type":"content","content":{"type":"text","text":"hello"}}]}
+            """);
+
+        var (first, _, firstPictures) = chat.Take(1);
+        var (second, _, secondPictures) = chat.Take(1);
+        var (_, _, noPictures) = chat.Take(1);
+        Assert.Single(first);
+        Assert.Single(second);
+        var id = Assert.Single(Assert.Single(first.Select(e => e.Read()).OfType<ToolCall>()).Pictures!).File;
+        Assert.Equal(id, Assert.Single(Assert.Single(second.Select(e => e.Read()).OfType<ToolCall>()).Pictures!).File);
+        Assert.Single(firstPictures);
+        Assert.Single(secondPictures);
+        Assert.Empty(noPictures);
+    }
+
+    [Fact]
+    public void A_tool_call_has_at_most_ten_pictures()
+    {
+        var chat = NewChat("claude");
+        var items = string.Join(',', Enumerable.Range(0, 11).Select(i =>
+            $$$"""{"type":"content","content":{"type":"image","data":"{{{Convert.ToBase64String(new[] { (byte)i })}}}","mimeType":"image/png"}}"""));
+        Update(chat, $$$"""
+            {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{{{items}}}]}
+            """);
+
+        var (events, _, pictures) = chat.Take(1000);
+        var call = Assert.Single(events.Select(e => e.Read()).OfType<ToolCall>());
+        Assert.Equal(10, call.Pictures!.Count);
+        Assert.Equal(10, pictures.Count);
+    }
+
+    [Fact]
+    public void A_picture_of_a_tool_over_the_size_limit_is_left_out()
+    {
+        var mostBase64 = (int)((Picture.MostBytes + 2) / 3 * 4);
+        var data = new string('A', mostBase64);
+        AssertNoPicture(data);
+        AssertNoPicture(data + "AAAA");
+
+        void AssertNoPicture(string data)
+        {
+            var chat = NewChat("claude");
+            Update(chat, $$$"""
+                {"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",
+                 "content":[{"type":"content","content":{"type":"image","data":"{{{data}}}","mimeType":"image/png"}}]}
+                """);
+            var (events, _, pictures) = chat.Take(1000);
+            Assert.Null(Assert.Single(events.Select(e => e.Read()).OfType<ToolCall>()).Pictures);
+            Assert.Empty(pictures);
+        }
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;

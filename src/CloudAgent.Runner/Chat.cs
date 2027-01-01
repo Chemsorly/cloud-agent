@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -17,6 +18,8 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(1);
 
     private readonly Lock _lock = new();
+    private readonly byte[] _salt = RandomNumberGenerator.GetBytes(16);
+    private readonly Dictionary<Guid, (string MediaType, byte[] Content)> _pictures = [];
     private readonly List<RunnerEvent> _log = [];
     private readonly Dictionary<string, Call> _calls = [];
     private OpenText? _text;
@@ -154,8 +157,9 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
 
     /// <summary>
     /// The finished entries, and the draft that belongs to them: a text is in one of the two, never in both and never in none.
+    /// The pictures are the contents the finished entries name, with their media types.
     /// </summary>
-    public (List<RunnerEvent> Events, List<Entry> Draft) Take(int most)
+    public (List<RunnerEvent> Events, List<Entry> Draft, Dictionary<Guid, (string MediaType, byte[] Content)> Pictures) Take(int most)
     {
         lock (_lock)
         {
@@ -164,13 +168,25 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
             var events = _log.Take(most).ToList();
             _log.RemoveRange(0, events.Count);
 
+            var taken = PictureIds(events);
+            var remaining = PictureIds(_log);
+            var pictures = new Dictionary<Guid, (string MediaType, byte[] Content)>();
+            foreach (var id in taken)
+            {
+                if (!_pictures.TryGetValue(id, out var content))
+                    continue;
+                pictures[id] = content;
+                if (!remaining.Contains(id))
+                    _pictures.Remove(id);
+            }
+
             var draft = new List<EventData>();
             if (!_usageLogged)
                 draft.Add(_usage!);
             draft.AddRange(_calls.Values.Where(c => c.Last.State == ToolState.Running).Select(c => c.Last));
             if (_text is not null)
                 draft.Add(_text.ToData());
-            return (events, [.. draft.Select(d => new Entry(_turn, d.Type, d.ToJson()))]);
+            return (events, [.. draft.Select(d => new Entry(_turn, d.Type, d.ToJson()))], pictures);
         }
     }
 
@@ -227,18 +243,62 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         if (call.IsLogged && call.Last.State != ToolState.Running && now.State == ToolState.Running)
             return;
         var before = call.Last;
-        call.Last = now;
         if (mapping.IsQuestion(now.Name))
         {
             call.Last = now with { State = ToolState.Done };
             return;
         }
+        var contents = new Dictionary<Guid, (string MediaType, byte[] Content)>();
+        if (now.State != ToolState.Running)
+            (now, contents) = WithPictures(now, call.Fields);
+        call.Last = now;
 
         // Once at its start and once at its end. If the agent adds something after that, the entry is written again.
         if (!call.IsLogged || (now.State != ToolState.Running && ApiClient.Json(now) != ApiClient.Json(before)))
+        {
+            foreach (var (pictureId, content) in contents)
+                _pictures.TryAdd(pictureId, content);
             Log(now);
+        }
         call.IsLogged = true;
     }
+
+    private (ToolCall Call, Dictionary<Guid, (string MediaType, byte[] Content)> Contents) WithPictures(
+        ToolCall call, JsonObject fields)
+    {
+        var pictures = new List<Picture>();
+        var contents = new Dictionary<Guid, (string MediaType, byte[] Content)>();
+        try
+        {
+            foreach (var (mediaType, data) in mapping.PicturesOf(fields))
+            {
+                if (pictures.Count == 10)
+                    break;
+                if (!Images.IsType(mediaType))
+                    continue;
+                // Base64 of more than the largest picture, without allocating for it.
+                if (data.Length > (Picture.MostBytes + 2) / 3 * 4)
+                    continue;
+                var buffer = new byte[data.Length / 4 * 3 + 3];
+                if (!Convert.TryFromBase64String(data, buffer, out var written) || written > Picture.MostBytes)
+                    continue;
+                var content = buffer.AsSpan(0, written).ToArray();
+                var id = new Guid(HMACSHA256.HashData(_salt, content).AsSpan(0, 16));
+                contents.TryAdd(id, (mediaType, content));
+                pictures.Add(new Picture(id));
+            }
+            return (pictures.Count > 0 ? call with { Pictures = pictures } : call, contents);
+        }
+        catch (Exception)
+        {
+            // A broken picture doesn't end the connection that reads the agent's messages.
+            return (call, []);
+        }
+    }
+
+    private static HashSet<Guid> PictureIds(IEnumerable<RunnerEvent> events) =>
+        [.. events.Select(e => e.Read()).OfType<ToolCall>()
+            .SelectMany(c => c.Pictures ?? []).Select(p => p.File)];
 
     private void HandleOptions(JsonNode? node)
     {

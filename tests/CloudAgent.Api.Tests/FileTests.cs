@@ -101,6 +101,98 @@ public sealed class FileTests(ApiFixture api)
         Assert.Contains("sandbox", answer.Headers.GetValues("Content-Security-Policy").Single());
     }
 
+    private static async Task<HttpStatusCode> StorePictureAsync(
+        TestSession session, Guid id, byte[] content, string type = "image/png") =>
+        (await session.Runner.PutAsync(Routes.For(Routes.RunnerFile, session.Id, id),
+            new ByteArrayContent(content) { Headers = { ContentType = new MediaTypeHeaderValue(type) } })).StatusCode;
+
+    [Fact]
+    public async Task A_picture_of_the_agent_belongs_to_the_owner_of_the_session()
+    {
+        var (session, other) = (await api.NewSessionAsync(), await api.NewSessionAsync());
+        var id = Guid.NewGuid();
+        var content = Enumerable.Range(0, 1_000).Select(i => (byte)i).ToArray();
+        Assert.Equal(HttpStatusCode.NoContent, await StorePictureAsync(session, id, content));
+        Assert.Equal(HttpStatusCode.NoContent, await StorePictureAsync(session, id, content));
+
+        var answer = await session.Browser.GetAsync(Routes.For(Routes.File, id));
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal("image/png", $"{answer.Content.Headers.ContentType}");
+        Assert.Equal(content, await answer.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await other.Browser.GetAsync(Routes.For(Routes.File, id))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pictures_of_agents_leave_room_for_attached_files()
+    {
+        var session = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, Guid.NewGuid(), "small"u8.ToArray()));
+        await session.SqlAsync($"update files set size = {AttachedFile.MostBytesTogether / 2} where owner = (select owner from sessions where id = $1)");
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await StorePictureAsync(session, Guid.NewGuid(), new byte[1]));
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, Guid.NewGuid(), new byte[1]));
+    }
+
+    [Fact]
+    public async Task A_picture_of_another_type_is_refused()
+    {
+        var session = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType,
+            await StorePictureAsync(session, Guid.NewGuid(), "<svg/>"u8.ToArray(), "image/svg+xml"));
+    }
+
+    [Fact]
+    public async Task A_picture_for_a_missing_session_is_not_found()
+    {
+        var session = Guid.NewGuid();
+        using var runner = api.Replicas[0].Internal(TestSession.Key(session));
+        var answer = await runner.PutAsync(Routes.For(Routes.RunnerFile, session, Guid.NewGuid()),
+            new ByteArrayContent([1]) { Headers = { ContentType = new MediaTypeHeaderValue("image/png") } });
+        Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+    }
+
+    [Fact]
+    public async Task Pictures_are_refused_before_the_body_is_read()
+    {
+        var session = await api.NewSessionAsync();
+        await AssertPictureRefusedWithoutReadingBodyAsync(session, Guid.NewGuid(), "image/png", null, "411");
+        await AssertPictureRefusedWithoutReadingBodyAsync(session, Guid.NewGuid(), "image/svg+xml", 1, "415");
+        await AssertPictureRefusedWithoutReadingBodyAsync(session, Guid.NewGuid(), "image/png", Picture.MostBytes + 1, "413");
+    }
+
+    [Fact]
+    public async Task A_picture_over_the_owner_limit_is_refused_before_the_body_is_read()
+    {
+        var session = await api.NewSessionAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, Guid.NewGuid(), "small"u8.ToArray()));
+        await session.SqlAsync($"update files set size = {AttachedFile.MostBytesTogether / 2} where owner = (select owner from sessions where id = $1)");
+
+        await AssertPictureRefusedWithoutReadingBodyAsync(session, Guid.NewGuid(), "image/png", 1, "413");
+    }
+
+    private async Task AssertPictureRefusedWithoutReadingBodyAsync(
+        TestSession session, Guid id, string? type, long? length, string status)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, api.Replicas[0].InternalPort);
+        await using var stream = tcp.GetStream();
+        var headers = $"PUT {Routes.For(Routes.RunnerFile, session.Id, id)} HTTP/1.1\r\n" +
+                      $"Host: localhost:{api.Replicas[0].InternalPort}\r\n" +
+                      $"Authorization: Bearer {TestSession.Key(session.Id)}\r\n";
+        if (type is not null)
+            headers += $"Content-Type: {type}\r\n";
+        if (length is not null)
+            headers += $"Content-Length: {length}\r\n";
+        headers += "\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(headers));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync(timeout.Token);
+        Assert.NotNull(statusLine);
+        Assert.StartsWith($"HTTP/1.1 {status}", statusLine);
+    }
+
     [Fact]
     public async Task Files_of_a_sleeping_session_have_to_wait_until_it_is_awake()
     {

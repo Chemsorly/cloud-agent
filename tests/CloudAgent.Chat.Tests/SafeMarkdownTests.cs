@@ -1,3 +1,5 @@
+using CloudAgent.Contracts;
+
 namespace CloudAgent.Chat.Tests;
 
 public sealed class SafeMarkdownTests
@@ -48,6 +50,54 @@ public sealed class SafeMarkdownTests
         var (before, after) = (SafeMarkdown.ToHtml(text, true), SafeMarkdown.ToHtml(text + " words", true));
         Assert.Equal(before.SkipLast(1), after.Take(before.Count - 1));
         Assert.Equal(4, after.Count);
+    }
+
+    [Fact]
+    public void A_picture_with_a_known_source_is_shown()
+    {
+        var id = Guid.Parse("6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a01");
+        var address = Routes.For(Routes.File, id);
+        var html = string.Concat(SafeMarkdown.ToHtml("![plot](plot.png)", false, [new Picture(id, "plot.png")]));
+        Assert.Contains(
+            $"<a href=\"{address}\" target=\"_blank\" rel=\"noopener noreferrer\">" +
+            $"<img class=\"picture\" src=\"{address}\" alt=\"plot\" loading=\"lazy\"></a>", html);
+    }
+
+    [Fact]
+    public void An_unknown_or_web_picture_stays_as_it_was()
+    {
+        var id = Guid.NewGuid();
+        var unknown = string.Concat(SafeMarkdown.ToHtml("![plot](other.png)", false, [new Picture(id, "plot.png")]));
+        Assert.DoesNotContain("<img", unknown);
+        Assert.Contains("<span class=\"path\">plot</span>", unknown);
+
+        var web = string.Concat(SafeMarkdown.ToHtml(
+            "![plot](https://example.com/plot.png)", false, [new Picture(id, "https://example.com/plot.png")]));
+        Assert.DoesNotContain("<img", web);
+        Assert.Contains("href=\"https://example.com/plot.png\"", web);
+    }
+
+    [Fact]
+    public void Quotes_in_the_text_of_a_picture_cannot_leave_the_alt()
+    {
+        var id = Guid.NewGuid();
+        var html = string.Concat(SafeMarkdown.ToHtml("![a \" onerror=\"alert(1)](plot.png)", false, [new Picture(id, "plot.png")]));
+        Assert.Contains("alt=\"a &quot; onerror=&quot;alert(1)\"", html);
+        Assert.DoesNotContain("\" onerror=", html);
+    }
+
+    [Fact]
+    public void A_picture_inside_another_link_is_only_the_image()
+    {
+        var id = Guid.NewGuid();
+        var html = string.Concat(SafeMarkdown.ToHtml(
+            "[![plot](plot.png)](https://example.com)", false, [new Picture(id, "plot.png")]));
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(html, "<a ").Count == 1, html);
+        Assert.Contains("<img class=\"picture\"", html);
+        Assert.Contains("href=\"https://example.com\"", html);
+
+        var unresolved = string.Concat(SafeMarkdown.ToHtml("![x]()", false, [new Picture(id)]));
+        Assert.DoesNotContain("<img", unresolved);
     }
 
     [Fact]
