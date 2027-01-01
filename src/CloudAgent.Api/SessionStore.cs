@@ -3,10 +3,17 @@ using Npgsql;
 
 namespace CloudAgent.Api;
 
-internal enum Outcome { Done, NotFound, Conflict }
+internal enum Outcome
+{
+    Done,
+    NotFound,
+    Conflict,
+    /// <summary>The session would have to wake up, and there is no login for its agent.</summary>
+    NoLogin
+}
 
 /// <summary>What browsers do with sessions. Every call takes the owner, and a session of somebody else doesn't exist.</summary>
-internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settings, RunnerCaller runners)
+internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settings, RunnerCaller runners, AgentLogins logins)
 {
     public async Task<IReadOnlyList<SessionInfo>> ListAsync(Owner owner, CancellationToken ct)
     {
@@ -14,9 +21,16 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         return await ReadAsync(connection, "owner = $1 and deleted_at is null order by last_activity desc", [owner.Id], ct);
     }
 
-    /// <returns>A text when this installation can't do it.</returns>
-    public string? ProblemWith(NewSession wanted) =>
-        settings.Agents.Contains(wanted.Agent) ? wanted.Machine?.ProblemWithin(settings.Limit) : "This agent is not available.";
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> ProblemWithAsync(Owner owner, NewSession wanted, CancellationToken ct)
+    {
+        if (!settings.Agents.Contains(wanted.Agent))
+            return "This agent is not available.";
+        if (wanted.Machine?.ProblemWithin(settings.Limit) is { } problem)
+            return problem;
+        await using var connection = await database.OpenConnectionAsync(ct);
+        return await logins.IsMissingAsync(connection, owner.Id, wanted.Agent, ct) ? AgentLogins.Missing : null;
+    }
 
     /// <returns>Null when the id is taken by somebody else.</returns>
     public async Task<SessionInfo?> CreateAsync(Owner owner, NewSession wanted, CancellationToken ct)
@@ -47,6 +61,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
         if (session is null)
             return Outcome.NotFound;
+        if (await CanNotWakeAsync(session, ct))
+            return Outcome.NoLogin;
 
         var added = await session.Connection.ExecuteAsync(
             "insert into inbox (session, kind, prompt_id, item) values ($1, $2, $3, $4::json) on conflict do nothing",
@@ -69,6 +85,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
         if (session is null)
             return Outcome.NotFound;
+        if (await CanNotWakeAsync(session, ct))
+            return Outcome.NoLogin;
         session.Awake = true;
         session.Active = true;
         await session.SaveAsync(ct);
@@ -102,6 +120,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
         if (session is null)
             return Outcome.NotFound;
+        if (answer.Fields is not null && await CanNotWakeAsync(session, ct))
+            return Outcome.NoLogin;
 
         var asked = await session.FindAskingAsync(answer.AskingId, ct);
         if (asked is not var (turn, asking))
@@ -191,11 +211,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
     public async Task<Offer> OfferAsync(Owner owner, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
-        var known = (await connection.QueryAsync("select agent, account, limits_at from logins where owner = $1", [owner.Id],
-            r => new AgentInfo(r.Get<string>("agent")!, r.Json<Account>("account"), r.Get<DateTimeOffset?>("limits_at")), ct))
-            .ToDictionary(a => a.Id);
-        return new Offer([.. settings.Agents.Select(a => known.GetValueOrDefault(a) ?? new AgentInfo(a))],
-            settings.DefaultMachine, settings.Limit);
+        return new Offer(await logins.ForBrowserAsync(connection, owner, ct), settings.DefaultMachine, settings.Limit);
     }
 
     public async Task<Outcome> StopAsync(Owner owner, Guid id, CancellationToken ct)
@@ -226,6 +242,10 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         return Outcome.Done;
     }
 
+    /// <summary>Without a login its agent could do nothing. One that is awake has its login already.</summary>
+    private async Task<bool> CanNotWakeAsync(LockedSession session, CancellationToken ct) =>
+        !session.Awake && await logins.IsMissingAsync(session.Connection, session.Owner, session.Agent, ct);
+
     private static Task AddToInboxAsync(LockedSession session, InboxItem item, CancellationToken ct) =>
         session.Connection.ExecuteAsync("insert into inbox (session, kind, item) values ($1, $2, $3::json)",
             [session.Id, item.Kind.ToString(), Sql.ToJson(item)], ct);
@@ -246,7 +266,8 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
             row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
             row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
-            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers")), ct);
+            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers"),
+            row.Get<bool>("awake") && row.Get<Guid?>("runner_start") is not null ? logins.SourceOf(row.Get<string>("agent")!, row.Get<Guid?>("login")) : null), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

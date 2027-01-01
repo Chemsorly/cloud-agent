@@ -44,9 +44,6 @@ spec:
             {{- with $agent.image }}
             - { name: Agents__{{ $name }}__Image, value: {{ . | quote }} }
             {{- end }}
-            {{- with $agent.loginSecret }}
-            - { name: Agents__{{ $name }}__LoginSecret, value: {{ . | quote }} }
-            {{- end }}
             {{- end }}
           resources: {{- toYaml .Values.controller.resources | nindent 12 }}
           securityContext: {{- include "cloud-agent.containerSecurity" . | nindent 12 }}

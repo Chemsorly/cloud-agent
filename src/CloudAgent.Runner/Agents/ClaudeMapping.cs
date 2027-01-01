@@ -6,8 +6,6 @@ namespace CloudAgent.Runner.Agents;
 /// <summary>Claude Code through <c>claude-agent-acp</c>.</summary>
 internal sealed class ClaudeMapping : AgentMapping
 {
-    public override IReadOnlyList<string> SecretVariables => ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
-
     public override void WriteSettings(string home)
     {
         var folder = Directory.CreateDirectory(Path.Combine(home, ".claude"));

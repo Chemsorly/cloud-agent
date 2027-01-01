@@ -47,6 +47,7 @@ public sealed class Replica : WebApplicationFactory<Program>
         builder.UseSetting("ControllerKey", ControllerKey);
         builder.UseSetting("Agents:0", "claude");
         builder.UseSetting("Limit:Root", "true");
+        builder.UseSetting("Logins:claude:CLAUDE_CODE_OAUTH_TOKEN", RunnerProgram.AgentToken);
         builder.UseSetting("Login:Authority", "http://localhost/not-used");
         builder.UseSetting("Login:ClientSecret", "not-used");
         builder.UseSetting("Login:Group", "not-used");

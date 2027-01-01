@@ -5,6 +5,7 @@ namespace CloudAgent.TestHost;
 /// <summary>Starts the runner as in the pod, only with the scripted agent, and with a folder as its drive.</summary>
 internal static class RunnerProgram
 {
+    /// <summary>The login of the installation.</summary>
     public const string AgentToken = "token-of-the-agent-0123456789";
 
     public static Process Start(Guid session, string api, string key, string drive, int port, Action<string> output)
@@ -22,7 +23,7 @@ internal static class RunnerProgram
                  {
                      ["SESSION_ID"] = $"{session}", ["API_URL"] = api, ["RUNNER_KEY"] = key,
                      ["AGENT_COMMAND"] = $"dotnet {Path.Combine(AppContext.BaseDirectory, "CloudAgent.FakeAgent.dll")}",
-                     ["DRIVE"] = drive, ["RUNNER_PORT"] = $"{port}", ["CLAUDE_CODE_OAUTH_TOKEN"] = AgentToken,
+                     ["DRIVE"] = drive, ["RUNNER_PORT"] = $"{port}",
                      ["DOTNET_EnableDiagnostics"] = "0"
                  })
             info.Environment[name] = value;

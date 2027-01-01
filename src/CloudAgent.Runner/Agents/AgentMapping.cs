@@ -16,9 +16,6 @@ internal class AgentMapping
         _ => new AgentMapping()
     };
 
-    /// <summary>Variables with logins. Their values never leave the pod.</summary>
-    public virtual IReadOnlyList<string> SecretVariables => [];
-
     /// <summary>Writes the agent's settings before it starts. They are ours, so they are written every time.</summary>
     public virtual void WriteSettings(string home) { }
 

@@ -7,10 +7,8 @@
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
 - **A login server** with OpenID Connect, for example Keycloak.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
-- **A login for the agent.** For Claude: a token of your subscription from `claude setup-token`, or an API key.
-
-**One installation has one login for the agent, and everybody who may sign in uses it.** A subscription belongs to one person, so with a token
-from `claude setup-token` only that person should be in the group. Use an API key for more people.
+- **A login for the agent.** For Claude: a token of a subscription from `claude setup-token`, or an API key. It can be one for the installation, or
+  everybody adds their own, see [Logins for the agent](#logins-for-the-agent).
 
 Nodes can be x86 or ARM.
 
@@ -41,7 +39,7 @@ kubectl -n cloud-agent create secret generic cloud-agent-keys \
 | `cloud-agent-keys` | `master-key`, `controller-key` | Random, the first with at least 32 characters |
 | `cloud-agent-database` | `username`, `password` | |
 | `cloud-agent-login` | `client-secret` | Of the client on the login server |
-| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Every key becomes a variable in the sessions |
+| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Only for a login of the installation. Every key becomes a variable of the agent |
 
 Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
 
@@ -51,7 +49,23 @@ kubectl -n cloud-agent create secret generic cloud-agent-login --from-file=clien
 kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAUDE_CODE_OAUTH_TOKEN=claude-token
 ```
 
-**Keep a copy of the master key.** Variables and tokens from the settings page are encrypted with it. With another key they have to be entered again.
+**Keep a copy of the master key.** Variables, tokens and logins from the settings page are encrypted with it. With another key they have to be entered again.
+
+## Logins for the agent
+
+- **The installation** can have one login for each agent: the secret in `agents.<name>.loginSecret`. After a change of this secret, restart the API:
+  `kubectl -n cloud-agent rollout restart deployment/cloud-agent-api`.
+- **Everybody** can add their own in the settings. It is stored encrypted, and counts more than the one of the installation.
+- Without any, the app says that a login is missing, and starts no session.
+
+A session gets a change at its next start. When a login is used up, the session stops and says so. It never changes to another one by itself.
+
+What to know before you share an installation:
+
+- **Everybody with access can read the login of the installation,** because their agent can. An API key there needs a spending limit at the provider.
+- **A subscription is meant for one person.** [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) doesn't let developers of other
+  applications collect or store the subscription logins of their users, and points them to API keys. cloud-agent forbids nothing. Keeping to the
+  terms of a provider is up to you as the operator.
 
 ## Install
 
@@ -183,6 +197,7 @@ widget:
 | What you see | Where to look |
 |---|---|
 | "This session can't start" | The text below it comes from the cluster, for example a missing secret |
+| "There is no login for Claude" | Nobody has added one in the settings, or the secret in `agents.claude.loginSecret` is missing, empty, or newer than the pods of the API |
 | "You have no access" | The claim with the groups is not in the ID token, or has another name |
 | "Signing in didn't work" | Log of the API. Often the redirect address, or a host name that isn't the one in the address bar (`address`) |
 | Live updates stop after a minute | The ingress cuts long answers |

@@ -23,12 +23,13 @@ public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 /// <param name="HasStarted">True when a pod has run before, so the processor is fixed.</param>
 /// <param name="HasQuestion">True while a question waits for an answer, also when the session has fallen asleep in the meantime.</param>
 /// <param name="Servers">As in <see cref="NewSession"/>.</param>
+/// <param name="Login">What the running agent was started with. Null when none is running: the next one gets what counts then.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
     PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
     DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null, int? DriveUsed = null,
-    bool? HasQuestion = null, IReadOnlyList<Guid>? Servers = null);
+    bool? HasQuestion = null, IReadOnlyList<Guid>? Servers = null, LoginSource? Login = null);
 
 /// <param name="Seq">Everything up to this entry was on a screen.</param>
 public sealed record Seen(long Seq);
@@ -47,9 +48,10 @@ public sealed record SessionListPart(
 public sealed record Offer(IReadOnlyList<AgentInfo> Agents, Machine Default, Machine Limit);
 
 /// <param name="Id">For example <c>claude</c>.</param>
-/// <param name="Account">What the agent last said about its login. Null before the first session.</param>
+/// <param name="Account">What the agent last said about its login. Null before the first session with this login.</param>
 /// <param name="LimitsAt">When the limits had their values.</param>
-public sealed record AgentInfo(string Id, Account? Account = null, DateTimeOffset? LimitsAt = null);
+/// <param name="Login">The one that counts for this person. Null from an older API.</param>
+public sealed record AgentInfo(string Id, Account? Account = null, DateTimeOffset? LimitsAt = null, AgentLogin? Login = null);
 
 public enum SessionState
 {

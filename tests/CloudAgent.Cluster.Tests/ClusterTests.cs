@@ -95,11 +95,17 @@ public sealed class RightsTests
 public sealed class LoginTests
 {
     [Fact]
-    public async Task The_api_gets_the_logins_of_the_agents()
+    public async Task The_login_of_the_installation_comes_from_the_api_and_is_nowhere_else()
     {
         var cluster = await Cluster.Shared;
-        Assert.Equal("Logins__claude__ claude", await cluster.KubectlAsync("get", "deployment", "cloud-agent-api", "-o",
-            "jsonpath={range .spec.template.spec.containers[0].envFrom[*]}{.prefix} {.secretRef.name}{end}"));
+        var session = await cluster.NewSessionAsync("logins");
+        Assert.Equal("CLAUDE_CODE_OAUTH_TOKEN=login-of-the-installation",
+            string.Concat((await cluster.TextAfterAsync(session, turns: 1)).Reverse()));
+
+        Assert.DoesNotContain("envFrom", await cluster.KubectlAsync("get", "pod", $"session-{session}", "-o", "yaml"));
+        Assert.DoesNotContain("login-of-the-installation", await cluster.InSessionAsync(session, "env; grep -r login-of-the-installation /drive"));
+        Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--tail=-1"));
+        Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", $"session-{session}"));
     }
 }
 

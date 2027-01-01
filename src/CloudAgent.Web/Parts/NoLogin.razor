@@ -1,0 +1,10 @@
+@if (Agent is { Login.Source: LoginSource.None })
+{
+    <Note Kind="warn" Title="@($"There is no login for {SessionWords.AgentName(Agent.Id)}")" Text="Without one, sessions can't start.">
+        <Actions><a class="btn" href="settings">Add yours in the settings</a></Actions>
+    </Note>
+}
+
+@code {
+    [Parameter] public AgentInfo? Agent { get; set; }
+}

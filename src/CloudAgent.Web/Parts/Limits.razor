@@ -30,7 +30,7 @@
                 }
                 else
                 {
-                    <small class="old">@(agent.Account is null ? "Known after the first session" : "Reports no limits")</small>
+                    <small class="old">@(agent.Login?.Source == LoginSource.None ? "No login" : agent.Account is null ? "Known after the first session" : "Reports no limits")</small>
                 }
             </div>
         }

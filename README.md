@@ -13,7 +13,7 @@ goes away and the drive stays. The next message starts a new pod, and the agent 
 - **MCP servers:** set up once with their tokens and what the agent should know about them, chosen for each session.
 - **Closed off:** sessions reach the internet, but not your private network.
 
-The agent is Claude Code, on your own subscription or an API key. OpenCode is planned.
+The agent is Claude Code, on your own subscription or an API key: one for the installation, or one for each person. OpenCode is planned.
 
 **Status:** a personal project to play around with. It works, but there is no support, and things change without notice.
 There is no licence.

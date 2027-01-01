@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -55,12 +56,13 @@ public sealed class TestSession
 
     public NewSession New() => new(Id, "claude", FirstPrompt, Servers: _servers);
 
-    public async Task<RunnerSession> StartRunnerAsync(Guid? startId = null)
+    /// <param name="takesLogin">Null for a runner from before the API gave it the login.</param>
+    public async Task<RunnerSession> StartRunnerAsync(Guid? startId = null, bool? takesLogin = true)
     {
         StartId = startId ?? Guid.NewGuid();
         _batch = 0;
         var answer = await Runner.PostAsJsonAsync(
-            Routes.For(Routes.RunnerStart, Id), new RunnerStart(StartId, "test"), ContractJson.Options);
+            Routes.For(Routes.RunnerStart, Id), new RunnerStart(StartId, "test", TakesLogin: takesLogin), ContractJson.Options);
         return (await answer.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<RunnerSession>(ContractJson.Options))!;
     }
 
@@ -92,6 +94,21 @@ public sealed class TestSession
         (await Browser.GetFromJsonAsync<SessionList>(Routes.Sessions, ContractJson.Options))!.Sessions;
 
     public async Task<SessionInfo> InfoAsync() => (await SessionsAsync()).Single(s => s.Id == Id);
+
+    /// <summary>What this user is offered for the agent, with its login and limits.</summary>
+    public async Task<AgentInfo> AgentAsync()
+    {
+        await using var stream = await Browser.GetStreamAsync(Routes.SessionsStream);
+        await foreach (var part in SseParser.Create(stream).EnumerateAsync())
+            return JsonSerializer.Deserialize<SessionListPart>(part.Data, ContractJson.Options)!.Offer!.Agents.Single(a => a.Id == "claude");
+        throw new InvalidOperationException("The stream has ended.");
+    }
+
+    /// <summary>This user gets a login of their own. Counts from the next start of the runner.</summary>
+    public Task<HttpStatusCode> StoreLoginAsync(string value, LoginKind kind = LoginKind.ApiKey) =>
+        BrowserAsync(HttpMethod.Put, Routes.For(Routes.AgentLogin, "claude"), new NewLogin(kind, value));
+
+    public Task<HttpStatusCode> RemoveLoginAsync() => BrowserAsync(HttpMethod.Delete, Routes.For(Routes.AgentLogin, "claude"));
 
     public async Task<IReadOnlyList<InboxItem>> InboxAsync() =>
         (await Runner.GetFromJsonAsync<Inbox>(Routes.For(Routes.RunnerInbox, Id), ContractJson.Options))!.Items;

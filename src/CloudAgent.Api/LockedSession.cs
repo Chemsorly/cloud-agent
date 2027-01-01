@@ -30,6 +30,7 @@ internal sealed class LockedSession : IAsyncDisposable
         Effort = row.Get<string>("effort");
         Machine = row.Json<Machine>("machine");
         Servers = row.Get<Guid[]>("servers");
+        Login = row.Get<Guid?>("login");
         Awake = row.Get<bool>("awake");
         WokenAt = row.Get<DateTimeOffset?>("woken_at");
         LastSeq = row.Get<long>("last_seq");
@@ -56,6 +57,9 @@ internal sealed class LockedSession : IAsyncDisposable
 
     /// <summary>The MCP servers that were chosen for it. Null for all.</summary>
     public Guid[]? Servers { get; }
+
+    /// <summary>The own login the last runner was started with. Null for the one of the installation.</summary>
+    public Guid? Login { get; set; }
 
     public string? Name { get; set; }
 
@@ -159,14 +163,14 @@ internal sealed class LockedSession : IAsyncDisposable
                 last_activity = case when $12 then now() else last_activity end, machine = $13::json, runner_url = $14,
                 pod_state = $15, pod_problem = $16, pod_detail = $17, memory_out_at = $18,
                 turn_since = $19, last_end = $20, last_line = $21,
-                name_chosen = $22, has_started = $23, restart = $24, woken_at = $25
+                name_chosen = $22, has_started = $23, restart = $24, woken_at = $25, login = $26
             where id = $1
             """,
             [
                 Id, Name, Model, Effort, Awake, LastSeq, LastTurn, OpenTurn, OpenAskings.ToArray(), RunnerStart, RunnerBatch,
                 Active, Sql.ToJson(Machine), RunnerUrl, $"{PodState}", PodProblem?.ToString(), PodDetail, MemoryOutAt,
                 TurnSince?.ToUniversalTime(), LastEnd?.ToString(), LastLine,
-                IsNameChosen, HasStarted, Restart?.ToString(), WokenAt?.ToUniversalTime()
+                IsNameChosen, HasStarted, Restart?.ToString(), WokenAt?.ToUniversalTime(), Login
             ], ct);
 
         // Only says "look". Postgres sends it when the change is visible to others.
