@@ -31,10 +31,10 @@ public static class ContractJson
     /// <summary>Enums as text. A value this version doesn't know becomes the first one instead of an error.</summary>
     private sealed class LenientEnumConverter : JsonConverterFactory
     {
-        public override bool CanConvert(Type type) => type.IsEnum;
+        public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
 
-        public override JsonConverter CreateConverter(Type type, JsonSerializerOptions options) =>
-            (JsonConverter)Activator.CreateInstance(typeof(Converter<>).MakeGenericType(type))!;
+        public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(Converter<>).MakeGenericType(typeToConvert))!;
 
         private sealed class Converter<T> : JsonConverter<T> where T : struct, Enum
         {
@@ -42,7 +42,7 @@ public static class ContractJson
                 Enum.GetValues<T>().ToDictionary(v => v, v => JsonNamingPolicy.CamelCase.ConvertName(v.ToString()));
             private static readonly Dictionary<string, T> Values = Names.ToDictionary(n => n.Value, n => n.Key);
 
-            public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
                 Values.GetValueOrDefault(reader.GetString() ?? "");
 
             public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>

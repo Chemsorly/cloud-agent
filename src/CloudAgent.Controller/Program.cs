@@ -15,4 +15,4 @@ builder.Services.AddSingleton(services => new Reconciler(
     services.GetRequiredService<ILogger<Reconciler>>()));
 builder.Services.AddHostedService<ActiveController>();
 
-builder.Build().Run();
+await builder.Build().RunAsync();

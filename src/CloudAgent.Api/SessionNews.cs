@@ -20,29 +20,29 @@ internal sealed class SessionNews(ApiSettings settings, ILogger<SessionNews> log
         return subscription;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stopping)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var address = new NpgsqlConnectionStringBuilder(settings.Postgres) { Pooling = false, KeepAlive = 10 }.ToString();
-        while (!stopping.IsCancellationRequested)
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await using var connection = new NpgsqlConnection(address);
-                await connection.OpenAsync(stopping);
+                await connection.OpenAsync(stoppingToken);
                 connection.Notification += (_, news) =>
                 {
                     if (Guid.TryParse(news.Payload, out var session))
                         Signal(session);
                 };
-                await connection.ExecuteAsync("listen session", [], stopping);
+                await connection.ExecuteAsync("listen session", [], stoppingToken);
                 Signal(null);
                 while (true)
-                    await connection.WaitAsync(stopping);
+                    await connection.WaitAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is NpgsqlException or IOException or TimeoutException)
             {
                 logger.LogWarning("No news from Postgres ({Reason}), connecting again", ex.Message);
-                await Task.Delay(TimeSpan.FromSeconds(1), stopping);
+                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
             }
         }
     }
