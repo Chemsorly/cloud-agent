@@ -15,7 +15,9 @@ internal enum Caller
     /// <summary>Internal port, with the key of the session in the address.</summary>
     Runner,
     /// <summary>Internal port, with the key of the Controller.</summary>
-    Controller
+    Controller,
+    /// <summary>Public port, with the status key in a header.</summary>
+    Dashboard
 }
 
 /// <summary>The person a session belongs to: issuer and subject of the login.</summary>
@@ -55,6 +57,7 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
             Caller.Runner => Guid.TryParse(context.GetRouteValue("session") as string, out var session)
                              && HasKey(context, keys.For(session)),
             Caller.Controller => HasKey(context, settings.ControllerKey),
+            Caller.Dashboard => HasStatusKey(context),
             _ => false
         };
         return allowed ? next(context) : Refuse(context, StatusCodes.Status401Unauthorized);
@@ -66,6 +69,10 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
 
     private static bool HasKey(HttpContext context, string key) => CryptographicOperations.FixedTimeEquals(
         Encoding.UTF8.GetBytes(context.Request.Headers.Authorization.ToString()), Encoding.UTF8.GetBytes($"Bearer {key}"));
+
+    // An empty setting would be equal to a missing header.
+    private bool HasStatusKey(HttpContext context) => settings.StatusKey.Length > 0 && CryptographicOperations.FixedTimeEquals(
+        Encoding.UTF8.GetBytes(context.Request.Headers[Routes.StatusKeyHeader].ToString()), Encoding.UTF8.GetBytes(settings.StatusKey));
 
     private static Task Refuse(HttpContext context, int status)
     {

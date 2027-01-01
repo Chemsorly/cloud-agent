@@ -82,6 +82,14 @@ public static partial class Routes
     /// <summary>GET: the folder at <c>?path=</c> as an archive. 409 when the session is asleep.</summary>
     public const string SessionArchive = "/api/sessions/{session}/archive";
 
+    // Dashboard to API, public port, with a key of its own.
+
+    /// <summary>Every call of a dashboard has it, with the status key. A login doesn't count there.</summary>
+    public const string StatusKeyHeader = "X-Status-Key";
+
+    /// <summary>GET: <see cref="Contracts.StatusSummary"/>. Only there when a status key is set.</summary>
+    public const string StatusSummary = "/status/summary";
+
     // Runner to API, internal port, with the key of the session.
 
     /// <summary>POST: <see cref="Contracts.RunnerStart"/>, answered with <see cref="RunnerSession"/>.</summary>

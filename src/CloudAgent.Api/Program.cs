@@ -49,6 +49,7 @@ app.MapBrowser();
 app.MapRunner();
 app.MapController();
 app.MapHealth();
+app.MapStatus(settings);
 app.MapLogin();
 app.MapWebApp();
 app.Run();

@@ -28,6 +28,9 @@ internal sealed class ApiSettings
 
     public required string ControllerKey { get; init; }
 
+    /// <summary>A dashboard shows it to get the numbers of sessions. Empty: there is no address for them.</summary>
+    public string StatusKey { get; init; } = "";
+
     /// <summary>A session without activity falls asleep after this time.</summary>
     public TimeSpan IdleTime { get; init; } = TimeSpan.FromHours(1);
 
@@ -56,6 +59,8 @@ internal sealed class ApiSettings
                 throw new InvalidOperationException($"The setting {name} is missing.");
         if (settings.MasterKey.Length < 32)
             throw new InvalidOperationException($"The setting {nameof(MasterKey)} needs at least 32 characters.");
+        if (settings.StatusKey.Length is > 0 and < 32)
+            throw new InvalidOperationException($"The setting {nameof(StatusKey)} needs at least 32 characters.");
         if (settings.Agents.Count == 0)
             throw new InvalidOperationException($"The setting {nameof(Agents)} is missing.");
         return settings;
