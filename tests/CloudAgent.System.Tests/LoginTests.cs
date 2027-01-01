@@ -80,8 +80,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     {
         await using var system = await Shared.InstallAsync(withRunners: false, new Dictionary<string, string>(server.Settings)
         {
-            ["Login:Lifetime"] = "01:00:00",
-            ["Login:MaxLifetime"] = "00:00:15"
+            ["Login:Lifetime"] = "01:00:00", ["Login:MaxLifetime"] = "00:00:15"
         });
         var page = await (await Shared.Browsers).OpenAsync($"{system.Address}{Routes.Login}", null);
         await SignInAsync(page, "alice");
