@@ -1,0 +1,10 @@
+{
+  "entries": [],
+  "calls": {
+    "RunnerStart": { "startId": "6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a03", "version": "1", "architecture": "arm64", "takesLogin": true },
+    "RunnerSession": { "sessionId": "6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a04", "agent": "claude", "lastTurn": 3, "machine": { "cpuRequest": 0.25, "cpuLimit": 2, "memoryRequestMi": 1024, "memoryLimitMi": 4096, "driveGi": 5, "root": false }, "login": [ { "name": "ANTHROPIC_API_KEY", "value": "x" } ] },
+    "NewLogin": { "kind": "apiKey", "value": "x" },
+    "AgentInfo": { "id": "claude", "login": { "source": "own", "kind": "subscription", "setAt": "2026-12-30T20:59:20+00:00" } },
+    "SessionInfo": { "id": "6f1c1f0e-0a57-4b51-9a33-0d5f5a3f7a04", "agent": "claude", "state": "ready", "lastActivity": "2026-12-30T20:59:20+00:00", "lastSeq": 12, "seenSeq": 9, "machine": { "cpuRequest": 0.25, "cpuLimit": 2, "memoryRequestMi": 1024, "memoryLimitMi": 4096, "driveGi": 5, "root": false }, "login": "installation" }
+  }
+}

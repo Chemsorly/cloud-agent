@@ -12,6 +12,7 @@ internal sealed class Worker(
 {
     private const long RawMessages = 20_000_000;
     private const int ShortestSecret = 8;
+    private static readonly TimeSpan OldApiPause = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan LookAnyway = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Farewell = TimeSpan.FromSeconds(20);
@@ -66,7 +67,15 @@ internal sealed class Worker(
             Directory.CreateDirectory(folder);
 
         var startId = Guid.NewGuid();
-        var session = await api.StartAsync(new RunnerStart(startId, "1", Architecture), stopping);
+        var start = new RunnerStart(startId, "1", Architecture, TakesLogin: true);
+        var session = await api.StartAsync(start, stopping);
+        // During an update an older API can answer, which doesn't know yet that the login comes from it.
+        while (session.Login is null)
+        {
+            _logger.LogWarning("The API is older than this runner and has no login for it, asking again");
+            await Task.Delay(OldApiPause, time, stopping);
+            session = await api.StartAsync(start, stopping);
+        }
         var mapping = AgentMapping.For(session.Agent);
         var user = session.Settings ?? UserSettings.Empty;
         mapping.WriteSettings(settings.Home);
@@ -75,7 +84,7 @@ internal sealed class Worker(
         // The longest first, in case one is a part of another. Short values would hide harmless text.
         string[] secrets =
         [
-            .. mapping.SecretVariables.Select(Environment.GetEnvironmentVariable)
+            .. session.Login.Select(v => v.Value)
                 .Concat(user.Variables.Concat(user.Servers.SelectMany(s => s.Values ?? [])).Where(v => v.IsPlain != true)
                     .SelectMany(v => new[] { v.Value, v.Token() }))
                 .Append(settings.Key).OfType<string>().Distinct().Where(s => s.Length >= ShortestSecret).OrderByDescending(s => s.Length)
@@ -85,7 +94,7 @@ internal sealed class Worker(
         var pictures = new Pictures(api, workspace, settings, loggers.CreateLogger<Pictures>());
         var sender = new Sender(api, chat, pictures, startId, secrets);
         using var recorder = new AcpRecorder(Path.Combine(settings.Own, "acp.jsonl"), secrets, time, RawMessages);
-        await using var agent = new AgentSession(settings, mapping, user, new Attachments(api, settings), chat, recorder, loggers.CreateLogger<AgentSession>());
+        await using var agent = new AgentSession(settings, mapping, user, new Attachments(api, settings), chat, recorder, session.Login, loggers.CreateLogger<AgentSession>());
         agent.ChooseModel(session.Model);
 
         // Goes on after "stopping": the last entries are still to be sent.

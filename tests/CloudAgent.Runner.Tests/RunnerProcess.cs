@@ -64,7 +64,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
         {
             lock (_lock)
                 Starts.Add(start.StartId);
-            return new RunnerSession(Session, "claude", _turns, new Machine(1, 2, 1024, 1536, 7, false), Model, Settings);
+            return new RunnerSession(Session, "claude", _turns, new Machine(1, 2, 1024, 1536, 7, false), Model, Settings, Login);
         });
         _api.MapPost(Routes.RunnerBatches, (RunnerBatch batch) =>
         {
@@ -125,6 +125,9 @@ internal sealed class RunnerProcess : IAsyncDisposable
     public bool Away { get; set; }
     public ModelChoice? Model { get; set; }
     public UserSettings? Settings { get; set; }
+
+    /// <summary>Null for an API that doesn't know logins yet.</summary>
+    public IReadOnlyList<Variable>? Login { get; set; } = [new("CLAUDE_CODE_OAUTH_TOKEN", AgentToken)];
 
     /// <summary>What people have attached, and the pictures the runner stores.</summary>
     public ConcurrentDictionary<Guid, byte[]> Files { get; } = [];

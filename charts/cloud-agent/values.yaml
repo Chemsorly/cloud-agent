@@ -66,7 +66,7 @@ database:
 
 keys:
   # Two long random values. The first one needs at least 32 characters. If it changes, running runners lose their access,
-  # everybody has to sign in again, and stored variables and tokens have to be entered anew. So keep a copy of it.
+  # everybody has to sign in again, and stored variables, tokens and logins have to be entered anew. So keep a copy of it.
   # Empty: the chart creates the secret "cloud-agent-keys", if it isn't there. It never changes or deletes it. Don't empty this later:
   # with a secret of another name, that would be a new key.
   existingSecret: ""
@@ -89,7 +89,8 @@ agents:
   claude:
     # Empty: the image that was built together with the Controller.
     image: ""
-    # All values of this secret become variables of the pod, for example CLAUDE_CODE_OAUTH_TOKEN.
+    # The login for everybody who has none of their own. All values of this secret become variables of the agent, for example
+    # CLAUDE_CODE_OAUTH_TOKEN. After a change, the API has to be restarted. Empty: everybody needs their own.
     loginSecret: ""
 
 sessions:

@@ -6,10 +6,8 @@
 - **Postgres** 18 or 19, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
-- **A login for the agent.** For Claude: a token of your subscription from `claude setup-token`, or an API key.
-
-**One installation has one login for the agent, and everybody who may sign in uses it.** A subscription belongs to one person, so with a token
-from `claude setup-token` only that person should be in the group. Use an API key for more people.
+- **A login for the agent.** For Claude: a token of a subscription from `claude setup-token`, or an API key. It can be one for the installation, or
+  everybody adds their own, see [Logins for the agent](#logins-for-the-agent).
 
 Nodes can be x86 or ARM.
 
@@ -28,7 +26,7 @@ kubectl label namespace cloud-agent pod-security.kubernetes.io/enforce=baseline
 | Secret | Keys | Content |
 |---|---|---|
 | `cloud-agent-database` | `username`, `password` | |
-| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Every key becomes a variable in the sessions |
+| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Only for a login of the installation. Every key becomes a variable of the agent |
 
 Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
 
@@ -36,6 +34,22 @@ Put the value of each into a file without a line break at its end, so it isn't i
 kubectl -n cloud-agent create secret generic cloud-agent-database --from-file=username=db-user --from-file=password=db-password
 kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAUDE_CODE_OAUTH_TOKEN=claude-token
 ```
+
+## Logins for the agent
+
+- **The installation** can have one login for each agent: the secret in `agents.<name>.loginSecret`. After a change of this secret, restart the API:
+  `kubectl -n cloud-agent rollout restart deployment/cloud-agent-api`.
+- **Everybody** can add their own in the settings. It is stored encrypted, and counts more than the one of the installation.
+- Without any, the app says that a login is missing, and starts no session.
+
+A session gets a change at its next start. When a login is used up, the session stops and says so. It never changes to another one by itself.
+
+What to know before you share an installation:
+
+- **Everybody with access can read the login of the installation,** because their agent can. An API key there needs a spending limit at the provider.
+- **A subscription is meant for one person.** [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) doesn't let developers of other
+  applications collect or store the subscription logins of their users, and points them to API keys. cloud-agent forbids nothing. Keeping to the
+  terms of a provider is up to you as the operator.
 
 ## Install
 
@@ -64,8 +78,8 @@ Then read the password, and sign in as `admin`:
 kubectl -n cloud-agent get secret cloud-agent-admin -o jsonpath='{.data.password}' | base64 -d
 ```
 
-**Keep a copy of the master key**, outside of the cluster. Variables and tokens from the settings page are encrypted with it. Without it, a
-backup of the database can't be read completely: they have to be entered again.
+**Keep a copy of the master key**, outside of the cluster. Variables, tokens and logins from the settings page are encrypted with it.
+Without it, a backup of the database can't be read completely: they have to be entered again.
 
 ```sh
 kubectl -n cloud-agent get secret cloud-agent-keys -o jsonpath='{.data.master-key}' | base64 -d
@@ -221,6 +235,7 @@ widget:
 | What you see | Where to look |
 |---|---|
 | "This session can't start" | The text below it comes from the cluster, for example a missing secret |
+| "There is no login for Claude" | Nobody has added one in the settings, or the secret in `agents.claude.loginSecret` is missing, empty, or newer than the pods of the API |
 | "This password is wrong", with a secret of your own | A line break at the end of the value |
 | "Too many tries", without any | Something in front of the ingress hides the addresses, see [the password](#the-password-of-admin) |
 | "You have no access" | The claim with the groups is not in the ID token, or has another name |

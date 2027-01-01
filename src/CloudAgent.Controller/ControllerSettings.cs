@@ -46,7 +46,4 @@ public sealed class ControllerSettings
 public sealed class AgentImage
 {
     public required string Image { get; init; }
-
-    /// <summary>Name of a secret. All its values become environment variables of the pod.</summary>
-    public string? LoginSecret { get; init; }
 }

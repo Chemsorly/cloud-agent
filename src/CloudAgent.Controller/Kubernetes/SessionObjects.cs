@@ -107,9 +107,6 @@ internal static class SessionObjects
                                 }
                             }
                         ],
-                        EnvFrom = agent.LoginSecret is { Length: > 0 } login
-                            ? [new V1EnvFromSource { SecretRef = new V1SecretEnvSource { Name = login } }]
-                            : null,
                         Ports = [new V1ContainerPort { ContainerPort = RunnerPort }],
                         ReadinessProbe = new V1Probe
                         {

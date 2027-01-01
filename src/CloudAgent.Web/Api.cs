@@ -54,10 +54,11 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         return await ProblemAsync(response);
     }
 
-    public async Task WakeAsync(Guid session)
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> WakeAsync(Guid session)
     {
         using var response = await SendAsync(HttpMethod.Post, Routes.For(Routes.Wake, session), null);
-        response.EnsureSuccessStatusCode();
+        return await ProblemAsync(response);
     }
 
     public async Task<(HttpStatusCode, Folder?)> ReadFolderAsync(Guid session, string path)
@@ -163,6 +164,19 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
     {
         using var response = await SendAsync(HttpMethod.Put, Routes.Settings, settings);
         return await ProblemAsync(response);
+    }
+
+    /// <returns>A text when it isn't possible.</returns>
+    public async Task<string?> StoreLoginAsync(string agent, NewLogin login)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.AgentLogin, agent), login);
+        return await ProblemAsync(response);
+    }
+
+    public async Task RemoveLoginAsync(string agent)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.AgentLogin, agent), null);
+        response.EnsureSuccessStatusCode();
     }
 
     /// <returns>A text when it didn't work.</returns>

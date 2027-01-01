@@ -9,7 +9,7 @@ namespace CloudAgent.Runner;
 
 /// <summary>The agent with its one session. It is started when it is needed, and again after it has crashed.</summary>
 internal sealed class AgentSession(
-    RunnerSettings settings, AgentMapping mapping, UserSettings user, Attachments attachments, Chat chat, IAcpTrace trace, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
+    RunnerSettings settings, AgentMapping mapping, UserSettings user, Attachments attachments, Chat chat, IAcpTrace trace, IReadOnlyList<Variable> login, ILogger<AgentSession> logger) : IAcpUser, IAsyncDisposable
 {
     private readonly SemaphoreSlim _starting = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<IReadOnlyList<FieldAnswer>?>> _questions = new();
@@ -99,8 +99,9 @@ internal sealed class AgentSession(
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
-    private Dictionary<string, string?> Variables() =>
-        new(user.Variables.Select(v => KeyValuePair.Create(v.Name, v.Value))) { ["HOME"] = settings.Home };
+    /// <summary>The later one of two with the same name counts.</summary>
+    private Dictionary<string, string?> Variables() => login.Concat(user.Variables).Append(new Variable("HOME", settings.Home))
+        .GroupBy(v => v.Name).ToDictionary(v => v.Key, v => v.Last().Value);
 
     /// <summary>In the form of ACP.</summary>
     private JsonArray Servers()

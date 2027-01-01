@@ -34,6 +34,12 @@ public static partial class Routes
     /// <summary>GET and PUT <see cref="UserSettings"/>. 400 with a text when something is wrong.</summary>
     public const string Settings = "/api/settings";
 
+    /// <summary>
+    /// PUT <see cref="NewLogin"/>: a login of one's own for an agent, in place of the one before. 400 with a text when it isn't possible.
+    /// DELETE: the one of the installation counts again. Which one counts is in <see cref="AgentInfo"/>.
+    /// </summary>
+    public const string AgentLogin = "/api/logins/{agent}";
+
     /// <summary>POST: forgets the login of this browser.</summary>
     public const string SignOut = "/api/sign-out";
 

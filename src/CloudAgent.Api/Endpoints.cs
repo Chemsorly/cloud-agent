@@ -14,7 +14,7 @@ internal static class Endpoints
         browser.MapPost(Routes.Sessions, async (
                 Owner owner, NewSession wanted, SessionStore store, FileStore files, CancellationToken ct) =>
             !IsComplete(wanted.Prompt) ? Results.BadRequest()
-            : store.ProblemWith(wanted) is { } problem ? Problem(problem)
+            : await store.ProblemWithAsync(owner, wanted, ct) is { } problem ? Problem(problem)
             : await files.CompleteAsync(owner, wanted.Prompt, ct) is not { } prompt ? Problem(FileMissing)
             : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) is { } session ? Results.Ok(session)
             : Results.Conflict());
@@ -38,6 +38,15 @@ internal static class Endpoints
             settings is not { Instructions: not null, Servers: not null, Variables: not null } ? Results.BadRequest()
             : await store.StoreAsync(owner, settings, ct) is { } problem ? Problem(problem)
             : Results.NoContent());
+
+        browser.MapPut(Routes.AgentLogin, async (string agent, Owner owner, NewLogin login, AgentLogins logins, CancellationToken ct) =>
+            await logins.StoreAsync(owner, agent, login, ct) is { } problem ? Problem(problem) : Results.NoContent());
+
+        browser.MapDelete(Routes.AgentLogin, async (string agent, Owner owner, AgentLogins logins, CancellationToken ct) =>
+        {
+            await logins.RemoveAsync(owner, agent, ct);
+            return Results.NoContent();
+        });
 
         browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
             TypedResults.ServerSentEvents(stream.FollowAsync(owner, context.EndsWithLogin(ct).Token)));
@@ -152,6 +161,7 @@ internal static class Endpoints
     {
         Outcome.Done => Results.NoContent(),
         Outcome.Conflict => Results.Conflict(),
+        Outcome.NoLogin => Problem(AgentLogins.Missing),
         _ => Results.NotFound()
     };
 }

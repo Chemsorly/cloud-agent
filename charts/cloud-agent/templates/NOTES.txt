@@ -1,5 +1,5 @@
 {{- if not .Values.keys.existingSecret }}
-Keep a copy of the master key, outside of the cluster. Without it, stored variables and tokens can't be read any more:
+Keep a copy of the master key, outside of the cluster. Without it, stored variables, tokens and logins can't be read any more:
 
   kubectl -n {{ .Release.Namespace }} get secret cloud-agent-keys -o jsonpath='{.data.{{ .Values.keys.masterKeyKey }}}' | base64 -d
 {{ end }}
