@@ -7,12 +7,12 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>Starting with a machine and a model, and what the menu of a session does.</summary>
-public sealed class MenuTests(WithoutRunners fixture) : IClassFixture<WithoutRunners>
+public sealed class MenuTests(WithoutRunners fixture) : PageTests, IClassFixture<WithoutRunners>
 {
     private readonly Installation _system = fixture.System;
 
     private async Task<IPage> OpenAsync(string user, string path = "", bool phone = false) =>
-        await (await Shared.Browsers).OpenAsync($"{_system.Address}/{path}", user, phone: phone);
+        await OpenPageAsync($"{_system.Address}/{path}", user, phone: phone);
 
     private static async Task PickAsync(IPage page, string item)
     {

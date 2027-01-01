@@ -52,4 +52,5 @@ app.MapHealth();
 app.MapStatus(settings);
 app.MapLogin();
 app.MapWebApp();
-app.Run();
+// Not Run(): after the "await" above, that would block a thread of the pool for good.
+await app.RunAsync();

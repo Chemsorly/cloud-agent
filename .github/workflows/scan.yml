@@ -1,0 +1,39 @@
+# Looks for known weaknesses in the published images. Once a week, because new ones become known in images that haven't changed.
+# It blocks nothing: the log lists all that have a fix, and a critical one fails the run, so somebody gets a mail.
+name: Scan
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+# No checkout and no login: somebody who takes over the scanner gets nothing.
+permissions: {}
+
+jobs:
+  scan:
+    if: github.repository == 'Chemsorly/cloud-agent'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [session-claude, api, controller]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # One kind of processor is enough, both images are made of the same packages.
+      TRIVY_PLATFORM: linux/amd64
+      TRIVY_IMAGE_SRC: remote
+      TRIVY_SCANNERS: vuln
+      TRIVY_IGNORE_UNFIXED: 'true'
+      TRIVY_NO_PROGRESS: 'true'
+      TRIVY_TABLE_MODE: detailed
+      TRIVY_CACHE_DIR: /github/workspace/trivy
+    steps:
+      - name: All with a fix
+        uses: docker://aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        with:
+          args: image --severity HIGH,CRITICAL docker.io/chemsorly/cloud-agent:cloud-agent-${{ matrix.image }}-latest
+      - name: None is critical
+        uses: docker://aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        with:
+          args: image --severity CRITICAL --exit-code 1 docker.io/chemsorly/cloud-agent:cloud-agent-${{ matrix.image }}-latest

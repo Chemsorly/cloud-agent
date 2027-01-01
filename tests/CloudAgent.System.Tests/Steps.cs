@@ -31,8 +31,7 @@ internal static class Steps
                 Assert.Fail($"""
                              Waited in vain. {await session.InfoAsync()}
                              {string.Join('\n', log)}
-                             Output of all runners:
-                             {string.Join('\n', system.Cluster.Output.TakeLast(60))}
+                             {await system.DescribeAsync()}
                              """);
             await Task.Delay(50);
         }
@@ -48,7 +47,7 @@ internal static class Steps
         while ((await session.InfoAsync()).State != state)
         {
             if (clock.Elapsed > Timeout)
-                Assert.Fail($"Not {state}: {await session.InfoAsync()}\n{string.Join('\n', system.Cluster.Output.TakeLast(60))}");
+                Assert.Fail($"Not {state}: {await session.InfoAsync()}\n{await system.DescribeAsync()}");
             await Task.Delay(30);
         }
     }
@@ -70,7 +69,7 @@ internal static class Steps
         while (!Text(await session.DraftAsync()).StartsWith(text))
         {
             if (clock.Elapsed > Timeout)
-                Assert.Fail($"Not written: {text}\n{string.Join('\n', system.Cluster.Output.TakeLast(60))}");
+                Assert.Fail($"Not written: {text}\n{await system.DescribeAsync()}");
             await Task.Delay(30);
         }
     }

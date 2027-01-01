@@ -169,14 +169,23 @@ public sealed class MappingTests
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 1, 10, 0, default), account.Limits![0].ResetsAt);
     }
 
-    [Fact]
-    public void Used_up_credits_are_recognised_by_their_text()
+    [Theory]
+    [InlineData("opencode/no-credits", TurnEnd.LimitReached), InlineData("claude/limit-used", TurnEnd.LimitReached)]
+    [InlineData("claude/server-busy", TurnEnd.Failed)]
+    public void A_used_up_limit_is_not_the_same_as_a_busy_server(string file, TurnEnd expected)
     {
-        var error = Messages("opencode/no-credits").Single().GetProperty("error");
-        var exception = new AcpErrorException(error.GetProperty("code").GetInt32(), error.GetProperty("message").GetString()!);
+        foreach (var error in Messages(file).Select(m => m.GetProperty("error")))
+        {
+            var exception = new AcpErrorException(
+                error.GetProperty("code").GetInt32(), error.GetProperty("message").GetString()!, error.GetProperty("data"));
+            Assert.Equal(expected, TurnFailure.ReasonOf(exception));
+            Assert.Equal(error.GetProperty("message").GetString(), TurnFailure.TextOf(exception));
+        }
+    }
 
-        Assert.Equal(TurnEnd.LimitReached, TurnFailure.ReasonOf(exception));
-        Assert.Equal(error.GetProperty("message").GetString(), TurnFailure.TextOf(exception));
+    [Fact]
+    public void An_expired_login_is_recognised()
+    {
         Assert.Equal(TurnEnd.LoginExpired, TurnFailure.ReasonOf(new AcpErrorException(AcpErrorCodes.AuthRequired, "x")));
         Assert.Equal(TurnEnd.Failed, TurnFailure.ReasonOf(new AcpErrorException(1, "x")));
     }

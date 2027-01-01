@@ -50,6 +50,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 # For our runner only, and not on the path of the agent.
 COPY --from=mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute /usr/share/dotnet/ /opt/cloud-agent/dotnet/
 COPY --chmod=755 docker/user-apt.sh /usr/local/bin/user-apt
+COPY docker/gitconfig /etc/gitconfig
 ENV HOME=/drive/home DOTNET_EnableDiagnostics=0
 USER ubuntu
 WORKDIR /drive

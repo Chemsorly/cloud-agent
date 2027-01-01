@@ -70,6 +70,28 @@ public sealed class Installation : IAsyncDisposable
         await replica.DisposeAsync();
     }
 
+    /// <summary>For a test that has waited in vain: is a thread missing, or does somebody hold a lock?</summary>
+    public async Task<string> DescribeAsync()
+    {
+        await using var connection = new NpgsqlConnection(Postgres);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            select concat_ws(' | ', pid, state, wait_event_type, wait_event, now() - xact_start, pg_blocking_pids(pid)::text, left(query, 90))
+            from pg_stat_activity where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid()
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var queries = new List<string>();
+        while (await reader.ReadAsync())
+            queries.Add(reader.GetString(0));
+        return $"""
+                {ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting for one. Queries:
+                {string.Join('\n', queries)}
+                Output of all runners:
+                {string.Join('\n', Cluster.Output.TakeLast(60))}
+                """;
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _end.CancelAsync();
@@ -81,7 +103,9 @@ public sealed class Installation : IAsyncDisposable
             await replica.DisposeAsync();
     }
 
-    private Task<Replica> NewReplicaAsync() => Task.Run(() => new Replica(Postgres, _settings));
+    /// <summary>On a thread of its own: the start blocks it, and a small machine has only two in its pool, for everything here.</summary>
+    private Task<Replica> NewReplicaAsync() => Task.Factory.StartNew(
+        () => new Replica(Postgres, _settings), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private async Task RunControllerAsync()
     {

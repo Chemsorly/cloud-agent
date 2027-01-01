@@ -7,7 +7,7 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>Files on their way in and out, with real runners.</summary>
-public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
+public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Complete>
 {
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
@@ -15,7 +15,7 @@ public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
     private readonly CloudAgent.TestHost.Installation _system = fixture.System;
 
     private async Task<IPage> OpenAsync(string user, string path = "", bool phone = false) =>
-        await (await Shared.Browsers).OpenAsync($"{_system.Address}/{path}", user, phone: phone);
+        await OpenPageAsync($"{_system.Address}/{path}", user, phone: phone);
 
     /// <summary>A session that has done something and sleeps now.</summary>
     private async Task<(TestSession, string Workspace)> AsleepAsync(Action<string>? prepare = null)
@@ -71,7 +71,14 @@ public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
     public async Task A_file_for_a_sleeping_session_wakes_it_up_and_the_agent_sees_it()
     {
         var (session, workspace) = await AsleepAsync();
-        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var page = await OpenAsync(session.User);
+        // The file is picked before the script is there.
+        await page.RouteAsync("**/chat*.js", async route =>
+        {
+            await Task.Delay(1000);
+            await route.ContinueAsync();
+        });
+        await page.GotoAsync($"{_system.Address}/s/{session.Id}");
         await Expect(page.GetByText("Asleep")).ToBeVisibleAsync();
         await page.GetByLabel("Attach files").SetInputFilesAsync(new FilePayload { Name = "notes.txt", MimeType = "text/plain", Buffer = "one"u8.ToArray() });
         // Without a word.
