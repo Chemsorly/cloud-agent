@@ -56,6 +56,22 @@ public sealed class RightsTests
         Assert.Contains("could not read Username", await LoginAsync("example.com", "abc"));
     }
 
+    [Fact]
+    public async Task An_agent_can_build_a_program_in_c()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(session, turns: 1);
+
+        Assert.Equal("hello", await cluster.InSessionAsync(session, """
+            cat > /tmp/hello.c <<'EOF'
+            #include <stdio.h>
+            int main(void) { puts("hello"); return 0; }
+            EOF
+            gcc /tmp/hello.c -o /tmp/hello && /tmp/hello
+            """));
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task Sudo_works_only_with_the_option(bool root)
     {
