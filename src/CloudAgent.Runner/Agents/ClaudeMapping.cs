@@ -8,6 +8,16 @@ internal sealed class ClaudeMapping : AgentMapping
 {
     public override IReadOnlyList<string> SecretVariables => ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 
+    public override bool? Subscription
+    {
+        get
+        {
+            var oauth = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN"));
+            var key = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY"));
+            return oauth == key ? null : oauth;
+        }
+    }
+
     public override void WriteSettings(string home)
     {
         var folder = Directory.CreateDirectory(Path.Combine(home, ".claude"));

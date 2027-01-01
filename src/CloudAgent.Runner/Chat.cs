@@ -17,12 +17,14 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(1);
 
     private readonly Lock _lock = new();
+    // NOTE [WARNING] src/CloudAgent.Runner/Chat.cs:20 — The initial `_account` carrying `Subscription: mapping.Subscription` is never emitted on its own; it only reaches the API via `Describe` from `HandleOptions`/quota/auth updates. `AgentSession.OpenSessionAsync` skips `HandleOptions` when a model is already selected, and `SetOptionAsync` returns early when the requested model equals `currentValue`, so after changing credentials the persisted `Account.Subscription` can remain stale (e.g. an API-key login still marked as a subscription, hiding a real cost), or remain null.
+    private Account _account = new(LoginState.Unknown, Subscription: mapping.Subscription);
     private readonly List<RunnerEvent> _log = [];
     private readonly Dictionary<string, Call> _calls = [];
     private OpenText? _text;
     private Usage? _usage;
     private bool _usageLogged = true;
-    private Account _account = new(LoginState.Unknown);
+    private Plan? _plan;
     private SessionChanged _session = new();
     private int? _turn;
     private int? _driveUsed;
@@ -106,10 +108,16 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
                 case "tool_call" or "tool_call_update" when node.Text("toolCallId") is { } id:
                     HandleCall(id, (JsonObject)node!);
                     break;
+                case "plan":
+                    HandlePlan(node);
+                    break;
                 case "usage_update" when node.Number("used") is { } used && node.Number("size") is { } size:
-                    _usage = new Usage((long)used, (long)size, node.Decimal("cost", "amount") is { } amount
+                    var cost = node.Decimal("cost", "amount") is { } amount
                         ? new Cost(amount, node.Text("cost", "currency") ?? "")
-                        : null);
+                        : _usage?.Cost;
+                    if (mapping.Subscription == true)
+                        cost = null;
+                    _usage = new Usage((long)used, (long)size, cost);
                     _usageLogged = false;
                     break;
                 default:
@@ -238,6 +246,33 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         if (!call.IsLogged || (now.State != ToolState.Running && ApiClient.Json(now) != ApiClient.Json(before)))
             Log(now);
         call.IsLogged = true;
+    }
+
+    private void HandlePlan(JsonNode? node)
+    {
+        if (node.Find("entries") is not JsonArray)
+            return;
+        var entries = node.Items("entries").Select(entry => new PlanEntry(
+            entry.Text("content") ?? "",
+            entry.Text("status") switch
+            {
+                "completed" => PlanStatus.Completed,
+                "in_progress" => PlanStatus.InProgress,
+                "pending" => PlanStatus.Pending,
+                _ => PlanStatus.Unknown
+            },
+            entry.Text("priority") switch
+            {
+                "high" => PlanPriority.High,
+                "medium" => PlanPriority.Medium,
+                "low" => PlanPriority.Low,
+                _ => PlanPriority.Unknown
+            })).ToList();
+        var plan = new Plan(entries);
+        if (ApiClient.Json(plan) == ApiClient.Json(_plan))
+            return;
+        _plan = plan;
+        Log(plan);
     }
 
     private void HandleOptions(JsonNode? node)

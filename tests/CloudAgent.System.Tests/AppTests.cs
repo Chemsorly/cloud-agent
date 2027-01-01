@@ -225,6 +225,50 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
     }
 
     [Fact]
+    public async Task The_task_list_and_context_are_shown_and_change_in_place()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        await session.SendAsync(Event(1, new Plan([
+            new PlanEntry("Read the notes", PlanStatus.Completed, PlanPriority.High),
+            new PlanEntry("Change the summary", PlanStatus.InProgress, PlanPriority.Medium),
+            new PlanEntry("Check the result", PlanStatus.Pending, PlanPriority.Low)])));
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        await Expect(page.Locator(".plan")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".plan")).ToContainTextAsync(["Read the notes", "Done", "Change the summary", "In progress", "Check the result", "Open"]);
+
+        await session.SendAsync(Event(2, new Plan([
+            new PlanEntry("Read the notes", PlanStatus.Completed),
+            new PlanEntry("Change the summary", PlanStatus.Completed),
+            new PlanEntry("Check the result", PlanStatus.Completed)])));
+        await Expect(page.Locator(".plan")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".plan-state")).ToHaveTextAsync(["Done", "Done", "Done"]);
+        await Expect(page.Locator(".plan")).Not.ToContainTextAsync("In progress");
+
+        await session.SendAsync(Event(2, new Usage(250, 1000)));
+        await Expect(page.Locator(".usage")).ToContainTextAsync("25 %");
+        await Expect(page.Locator(".usage")).ToContainTextAsync("250 / 1k");
+        await Expect(page.Locator(".usage")).Not.ToContainTextAsync("$");
+
+        await session.SendAsync(Event(2, new Usage(250, 1000, new Cost(0.001752546m, "USD"))));
+        await Expect(page.Locator(".usage")).ToContainTextAsync("$0.0018");
+
+        await session.SendAsync(Event(null, new Account(LoginState.Valid,
+            [new AccountLimit("five_hour", "Session", 10)])));
+        await Expect(page.Locator(".usage")).Not.ToContainTextAsync("$");
+
+        await session.SendAsync(Event(null, new Account(LoginState.Valid, Subscription: false)));
+        await Expect(page.Locator(".usage")).ToContainTextAsync("$0.0018");
+
+        await session.SendAsync(Event(null, new Account(LoginState.Valid, Subscription: true)));
+        await Expect(page.Locator(".usage")).Not.ToContainTextAsync("$");
+
+        var phone = await OpenAsync(session.User, $"s/{session.Id}", phone: true);
+        await Expect(phone.Locator(".plan")).ToBeVisibleAsync();
+        await Expect(phone.Locator(".usage")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task The_theme_can_be_chosen_and_stays()
     {
         var page = await OpenAsync($"user-{Guid.NewGuid():N}", colors: ColorScheme.Light);

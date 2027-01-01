@@ -1,0 +1,21 @@
+@if (Of is { } usage && usage.ContextSize > 0)
+{
+    var percent = Math.Clamp(usage.ContextUsed * 100.0 / usage.ContextSize, 0, 100);
+    <div class="usage" aria-label="Context usage">
+        <span class="usage-label">Context</span>
+        <progress max="100" value="@percent" aria-label="Context"></progress>
+        <span class="usage-percent num">@Words.Percent(percent)</span>
+        <span class="usage-text num muted">@Words.Tokens(usage.ContextUsed) / @Words.Tokens(usage.ContextSize)</span>
+        @if (ShowCost && usage.Cost is { Amount: > 0 } cost)
+        {
+            <span class="usage-cost num">@Words.Money(cost)</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Usage? Of { get; set; }
+
+    /// <summary>False when this is a subscription, where the amount is not what somebody pays.</summary>
+    [Parameter] public bool ShowCost { get; set; } = true;
+}

@@ -41,6 +41,26 @@ public sealed class MappingTests
 
     private static List<EventData> Draft(Chat chat) => [.. chat.Take(1000).Draft.Select(e => e.Read()!)];
 
+    private static void WithClaudeLogin(bool oauth, bool key, Action check)
+    {
+        lock (RunnerProcess.EnvironmentLock)
+        {
+            var oldOauth = Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN");
+            var oldKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+            try
+            {
+                Environment.SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", oauth ? "oauth-token" : null);
+                Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", key ? "api-key" : null);
+                check();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", oldOauth);
+                Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", oldKey);
+            }
+        }
+    }
+
     [Theory, InlineData("claude", "# Hello\n\n| A |"), InlineData("opencode", "Hello")]
     public void Text_is_a_draft_until_it_is_finished(string agent, string text)
     {
@@ -159,14 +179,28 @@ public sealed class MappingTests
     [Fact]
     public void Limits_belong_to_the_account()
     {
-        var chat = NewChat("claude", turn: false);
-        Play(chat, "claude/limits");
-        Play(chat, "claude/limits");
+        WithClaudeLogin(oauth: true, key: false, () =>
+        {
+            var chat = NewChat("claude", turn: false);
+            Play(chat, "claude/limits");
+            Play(chat, "claude/limits");
 
-        var account = (Account)Assert.Single(Log(chat));
-        Assert.Equal(LoginState.Valid, account.Login);
-        Assert.Equal([("five_hour", 3), ("seven_day", 92)], account.Limits!.Select(l => (l.Id, l.UsedPercent)));
-        Assert.Equal(new DateTimeOffset(2026, 1, 1, 1, 10, 0, default), account.Limits![0].ResetsAt);
+            var account = (Account)Assert.Single(Log(chat));
+            Assert.Equal(LoginState.Valid, account.Login);
+            Assert.Equal([("five_hour", 3), ("seven_day", 92)], account.Limits!.Select(l => (l.Id, l.UsedPercent)));
+            Assert.Equal(new DateTimeOffset(2026, 1, 1, 1, 10, 0, default), account.Limits![0].ResetsAt);
+            Assert.True(account.Subscription);
+        });
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    public void A_claude_login_is_a_subscription_only_for_an_oauth_token(bool oauth, bool key, bool? expected)
+    {
+        WithClaudeLogin(oauth, key, () => Assert.Equal(expected, new ClaudeMapping().Subscription));
     }
 
     [Theory]
@@ -248,6 +282,79 @@ public sealed class MappingTests
         Assert.Equal([(ToolKind.Subagent, null), (ToolKind.Read, "c1")],
             Log(chat).OfType<ToolCall>().Select(c => (c.Kind, c.ParentId)));
         Assert.Empty(Draft(chat).OfType<AgentText>());
+    }
+
+    [Theory, InlineData("claude"), InlineData("opencode")]
+    public void A_task_list_is_kept_as_a_plan_and_not_as_an_unknown_message(string agent)
+    {
+        var chat = NewChat(agent);
+        Play(chat, $"{agent}/plan");
+
+        var log = Log(chat);
+        var plans = log.OfType<Plan>().ToList();
+        Assert.Equal(3, plans.Count);
+        Assert.DoesNotContain(log, data => data is OtherMessage);
+        Assert.Equal(["Read the notes", "Change the summary", "Check the result"],
+            plans[^1].Entries.Select(e => e.Content));
+        Assert.Equal([PlanStatus.Completed, PlanStatus.Completed, PlanStatus.Completed],
+            plans[^1].Entries.Select(e => e.Status));
+        Assert.Equal([PlanPriority.High, PlanPriority.Medium, PlanPriority.Low],
+            plans[^1].Entries.Select(e => e.Priority));
+    }
+
+    [Fact]
+    public void A_malformed_plan_is_neither_kept_nor_shown_as_json()
+    {
+        var chat = NewChat("claude");
+        Update(chat, """{"sessionUpdate":"plan"}""");
+        Update(chat, """{"sessionUpdate":"plan","entries":"not a list"}""");
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"Open","status":"waiting","priority":"urgent"}]}""");
+
+        var log = Log(chat);
+        var plan = Assert.Single(log.OfType<Plan>());
+        var entry = Assert.Single(plan.Entries);
+        Assert.Equal(("Open", PlanStatus.Unknown, PlanPriority.Unknown), (entry.Content, entry.Status, entry.Priority));
+        Assert.DoesNotContain(log, data => data is OtherMessage);
+    }
+
+    [Fact]
+    public void A_repeated_task_list_adds_nothing_and_history_is_muted()
+    {
+        var chat = NewChat("claude", turn: false);
+        chat.Mute(true);
+        Play(chat, "claude/plan");
+        chat.Mute(false);
+        Assert.Empty(Log(chat));
+
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"One","status":"pending"}]}""");
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"One","status":"pending"}]}""");
+        Assert.Single(Log(chat).OfType<Plan>());
+    }
+
+    [Fact]
+    public void A_later_usage_keeps_the_cost_the_agent_named_before()
+    {
+        var chat = NewChat("opencode");
+        Update(chat, """{"sessionUpdate":"usage_update","used":1,"size":100,"cost":{"amount":0.25,"currency":"USD"}}""");
+        Update(chat, """{"sessionUpdate":"usage_update","used":2,"size":100}""");
+        chat.EndTurn(TurnEnd.Done);
+
+        var usage = Assert.Single(Log(chat).OfType<Usage>());
+        Assert.Equal(new Usage(2, 100, new Cost(0.25m, "USD")), usage);
+    }
+
+    [Fact]
+    public void A_subscription_drops_the_cost_the_agent_named()
+    {
+        WithClaudeLogin(oauth: true, key: false, () =>
+        {
+            var chat = NewChat("claude");
+            Update(chat, """{"sessionUpdate":"usage_update","used":1,"size":100,"cost":{"amount":0.25,"currency":"USD"}}""");
+            chat.EndTurn(TurnEnd.Done);
+
+            var usage = Assert.Single(Log(chat).OfType<Usage>());
+            Assert.Equal(new Usage(1, 100), usage);
+        });
     }
 
     [Fact]

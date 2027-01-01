@@ -7,6 +7,10 @@
         {
             <button type="button" class="link older" @onclick="LoadOlderAsync">Earlier messages</button>
         }
+        @if (Log.Plan is { Entries.Count: > 0 } plan)
+        {
+            <PlanList Of="plan" />
+        }
         @for (var i = 0; i < _turns.Count; i++)
         {
             var turn = _turns[i];

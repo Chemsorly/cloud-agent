@@ -47,6 +47,19 @@ public sealed class TurnTests
         var log = await runner.UntilAsync(r => r.Log.OfType<AgentText>().Any());
         Assert.Equal("one more thing", Text(log));
     }
+
+    [Fact]
+    public async Task A_task_list_is_logged_not_as_an_unknown_message()
+    {
+        await using var runner = await RunnerProcess.StartAsync();
+        runner.Prompt("plan");
+
+        var log = await runner.TurnsAsync(1);
+        var plans = log.OfType<Plan>().ToList();
+        Assert.Equal(3, plans.Count);
+        Assert.Equal(PlanStatus.Completed, plans[^1].Entries[^1].Status);
+        Assert.DoesNotContain(log, data => data is OtherMessage);
+    }
 }
 
 public sealed class AnswerTests

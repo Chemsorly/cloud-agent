@@ -7,6 +7,8 @@ internal sealed class OpenCodeMapping : AgentMapping
 {
     public override IReadOnlyList<string> SecretVariables => ["COMMANDCODE_API_KEY"];
 
+    public override bool? Subscription => false;
+
     public override bool IsQuestion(string toolName) => toolName == "question";
 
     /// <summary>The message is only "Questions".</summary>

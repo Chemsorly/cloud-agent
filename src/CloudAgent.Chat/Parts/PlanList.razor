@@ -1,0 +1,38 @@
+@if (Of is { Entries.Count: > 0 } plan)
+{
+    <section class="plan" aria-label="Task list">
+        <ul>
+            @foreach (var entry in plan.Entries)
+            {
+                <li class="plan-row @Kind(entry.Status)">
+                    <span class="plan-mark" aria-hidden="true">
+                        @if (entry.Status == PlanStatus.Completed)
+                        {
+                            <Icon Name="check" />
+                        }
+                    </span>
+                    <span class="plan-text">@entry.Content</span>
+                    <span class="plan-state">@Label(entry.Status)</span>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter] public Plan? Of { get; set; }
+
+    private static string Kind(PlanStatus status) => status switch
+    {
+        PlanStatus.Completed => "done",
+        PlanStatus.InProgress => "now",
+        _ => "open"
+    };
+
+    private static string Label(PlanStatus status) => status switch
+    {
+        PlanStatus.Completed => "Done",
+        PlanStatus.InProgress => "In progress",
+        _ => "Open"
+    };
+}

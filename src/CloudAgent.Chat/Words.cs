@@ -1,3 +1,4 @@
+using System.Globalization;
 using CloudAgent.Contracts;
 
 namespace CloudAgent.Chat;
@@ -79,6 +80,32 @@ public static class Words
         ToolState.Interrupted => "Interrupted",
         _ => null
     };
+
+    /// <summary>For example "42 %" or "<1 %".</summary>
+    public static string Percent(double percent) =>
+        percent <= 0 ? "0 %" : percent < 1 ? "<1 %" : $"{percent.ToString("0", CultureInfo.InvariantCulture)} %";
+
+    /// <summary>For example "21k" or "1M".</summary>
+    public static string Tokens(long tokens)
+    {
+        var value = Math.Max(0, tokens);
+        return value < 1_000 ? value.ToString(CultureInfo.InvariantCulture)
+            : value < 1_000_000 ? $"{(value / 1_000.0).ToString("0.#", CultureInfo.InvariantCulture)}k"
+            : $"{(value / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture)}M";
+    }
+
+    /// <summary>A cost with its currency, the same on every device.</summary>
+    public static string Money(Cost cost)
+    {
+        var amount = cost.Amount.ToString(cost.Amount >= 1 ? "0.00" : "0.####", CultureInfo.InvariantCulture);
+        return (cost.Currency ?? "").Trim().ToUpperInvariant() switch
+        {
+            "USD" => $"${amount}",
+            "EUR" => $"€{amount}",
+            "" => amount,
+            var currency => $"{amount} {currency}"
+        };
+    }
 
     private static string FileOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 

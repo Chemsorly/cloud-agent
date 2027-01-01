@@ -19,6 +19,10 @@ public static class Samples
             [new AgentText("t", "The price data is complete. While the calculation runs, I'm checking what happens when a disk fails:\n\n- In a **two-disk** setup\n-")])),
         ("Every kind of step", Log([
             Ask("Do everything once."),
+            new Plan([
+                new PlanEntry("Read the notes", PlanStatus.Completed, PlanPriority.High),
+                new PlanEntry("Change the summary", PlanStatus.InProgress, PlanPriority.Medium),
+                new PlanEntry("Check the result", PlanStatus.Pending, PlanPriority.Low)]),
             new AgentThought("th", "The user wants to see **every kind** of step. I'll go through them one by one."),
             Call("r", ToolKind.Read, "Read", "Read src/Upload/UploadTests.cs", output: "1  using Xunit;\n2\n3  public class UploadTests"),
             Call("s", ToolKind.Search, "Grep", "Search for \"CancellationTokenSource\"", output: "src/Upload/UploadTests.cs:87\nsrc/Upload/Client.cs:12"),

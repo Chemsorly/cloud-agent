@@ -72,6 +72,26 @@ public sealed class ContractTests
     }
 
     [Fact]
+    public void Missing_and_unknown_plan_values_fall_back_to_unknown()
+    {
+        var entry = JsonSerializer.Deserialize<SessionEvent>("""
+            { "seq": 1, "time": "2027-01-01T12:00:00+00:00", "turn": 1, "type": "plan", "data": { "entries": [
+              { "content": "A", "status": "inProgress", "priority": "high" },
+              { "content": "B", "status": "future", "priority": "urgent" },
+              { "content": "C" }
+            ] } }
+            """, Options)!;
+
+        var plan = Assert.IsType<Plan>(entry.Read());
+        Assert.Equal(
+            [PlanStatus.InProgress, PlanStatus.Unknown, PlanStatus.Unknown],
+            plan.Entries.Select(e => e.Status));
+        Assert.Equal(
+            [PlanPriority.High, PlanPriority.Unknown, PlanPriority.Unknown],
+            plan.Entries.Select(e => e.Priority));
+    }
+
+    [Fact]
     public void Unknown_fields_and_values_are_no_error()
     {
         var entry = JsonSerializer.Deserialize<SessionEvent>("""

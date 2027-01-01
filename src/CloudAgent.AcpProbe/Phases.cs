@@ -15,12 +15,16 @@ internal static class Phases
     private const string QuestionPrompt =
         "Use your question tool to ask me which colour I want, with exactly these three options in this order: red, green, blue. "
         + "Don't choose yourself. After my answer, reply with only the colour I chose.";
+    private const string PlanPrompt =
+        "Use your task list to track exactly these three steps: (1) create notes.txt with alpha, (2) change alpha to beta in notes.txt, "
+        + "(3) read notes.txt back. Mark each step in progress when you start it and completed when you finish it. Do not ask questions.";
 
     public static readonly IReadOnlyDictionary<string, Func<Probe, Task>> All = new Dictionary<string, Func<Probe, Task>>
     {
         ["start"] = async p => await StartAsync(p),
         ["work"] = WorkAsync,
         ["cold"] = ColdAsync,
+        ["plan"] = PlanAsync,
         ["hang-command"] = HangInCommandAsync,
         ["after-command"] = p => AfterKillAsync(p, "9-killed-while-working", "command"),
         ["hang-question"] = HangInQuestionAsync,
@@ -150,6 +154,21 @@ internal static class Phases
         Require(text.Contains("five_hour=") && text.Contains("seven_day="), $"The 5-hour or 7-day value is missing: {text}");
         return text;
     }
+
+    /// <summary>Records a task in which the agent keeps and updates its task list.</summary>
+    private static Task PlanAsync(Probe p) => p.ScenarioAsync("12-plan", async () =>
+    {
+        await InitializeAsync(p);
+        var id = await p.NewSessionAsync();
+        var turn = await p.TurnAsync(id, PlanPrompt);
+        var plans = turn.Updates.Where(u => u.Kind is "plan" or "plan_update" or "plan_removed").ToList();
+        Require(plans.Count >= 2, $"{plans.Count} plan updates arrived: {string.Join(" ", turn.Updates.Select(u => u.Kind).Distinct())}");
+        var todoCalls = turn.Updates.Where(u => u.Kind is "tool_call" or "tool_call_update"
+            && u.Content.GetRawText().Contains("TodoWrite", StringComparison.OrdinalIgnoreCase))
+            .Select(u => u.Kind).Distinct().ToList();
+        var last = plans[^1].Content.GetRawText();
+        return $"{plans.Count} plan updates, {todoCalls.Count} todo tool updates, last: {last[..Math.Min(200, last.Length)]}";
+    });
 
     /// <summary>Scenario 8, in a new container on the same drive.</summary>
     private static Task ColdAsync(Probe p) => p.ScenarioAsync("8-cold", async () =>

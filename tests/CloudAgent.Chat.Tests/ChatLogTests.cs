@@ -67,4 +67,15 @@ public sealed class ChatLogTests
         Assert.Empty(_log.Items);
         Assert.Equal(20, _log.Usage!.ContextUsed);
     }
+
+    [Fact]
+    public void The_task_list_is_one_and_changes_outside_of_the_turns()
+    {
+        _log.Add([Event(1, new Plan([new("One", PlanStatus.Pending), new("Two", PlanStatus.Pending)]))], []);
+        _log.Add([Event(2, new Plan([new("One", PlanStatus.Completed), new("Two", PlanStatus.InProgress)]))], []);
+        _log.Add([], [Draft(new Plan([new("One", PlanStatus.Completed), new("Two", PlanStatus.Completed)]))]);
+
+        Assert.Empty(_log.Items);
+        Assert.Equal([PlanStatus.Completed, PlanStatus.Completed], _log.Plan!.Entries.Select(e => e.Status));
+    }
 }

@@ -28,6 +28,8 @@
         <Composer Placeholder="Message Claude" />
         <Composer @bind-Text="_text" OnStop="() => { }" />
         <Composer Text="Describe the task" SendLabel="Start" />
+        <ContextMeter Of="@(new Usage(20861, 1_000_000, new Cost(0.001752546m, "USD")))" />
+        <ContextMeter Of="@(new Usage(910_000, 1_000_000))" />
     </div>
 </section>
 @foreach (var (name, log) in Samples.All)

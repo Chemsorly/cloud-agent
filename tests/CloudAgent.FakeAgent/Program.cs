@@ -104,6 +104,11 @@ async Task PromptAsync(JsonNode message, string what)
             Update("""{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Edit a.txt","kind":"edit","status":"pending"}""");
             Update("""{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","content":[{"type":"diff","path":"/w/a.txt","oldText":"a\nb","newText":"a\nc"}]}""");
             break;
+        case "plan":
+            Update("""{"sessionUpdate":"plan","entries":[{"content":"Read the notes","priority":"high","status":"pending"},{"content":"Change the summary","priority":"medium","status":"pending"}]}""");
+            Update("""{"sessionUpdate":"plan","entries":[{"content":"Read the notes","priority":"high","status":"completed"},{"content":"Change the summary","priority":"medium","status":"in_progress"}]}""");
+            Update("""{"sessionUpdate":"plan","entries":[{"content":"Read the notes","priority":"high","status":"completed"},{"content":"Change the summary","priority":"medium","status":"completed"}]}""");
+            break;
         case "permission":
             var permission = await AskAsync("session/request_permission", """
                 {"sessionId":"s1","toolCall":{"toolCallId":"t1"},"options":[

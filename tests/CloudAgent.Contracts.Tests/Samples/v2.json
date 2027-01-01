@@ -1,0 +1,6 @@
+{
+  "entries": [
+    { "seq": 1, "time": "2027-01-01T12:00:00+00:00", "turn": 1, "type": "plan", "data": { "entries": [ { "content": "Write tests", "status": "completed", "priority": "high" }, { "content": "Ship the change", "status": "inProgress", "priority": "medium" }, { "content": "Watch the result", "status": "pending", "priority": "low" }, { "content": "Something unknown", "status": "unknown", "priority": "unknown" } ] } }
+  ],
+  "calls": {}
+}

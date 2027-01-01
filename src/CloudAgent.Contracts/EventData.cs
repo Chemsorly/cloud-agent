@@ -16,6 +16,7 @@ public abstract record EventData
         ["question"] = typeof(Question),
         ["permission"] = typeof(Permission),
         ["session"] = typeof(SessionChanged),
+        ["plan"] = typeof(Plan),
         ["usage"] = typeof(Usage),
         ["account"] = typeof(Account),
         ["drive"] = typeof(DriveUsed),
@@ -99,6 +100,17 @@ public sealed record FieldAnswer(string FieldId, IReadOnlyList<string> Values, s
 /// <summary>A property that is null didn't change.</summary>
 public sealed record SessionChanged(string? Title = null, string? Model = null, string? Effort = null) : EventData;
 
+/// <summary>The agent's task list. Always the whole current list, never a change.</summary>
+public sealed record Plan(IReadOnlyList<PlanEntry> Entries) : EventData;
+
+/// <param name="Content">What has to be done.</param>
+public sealed record PlanEntry(
+    string Content, PlanStatus Status = PlanStatus.Unknown, PlanPriority Priority = PlanPriority.Unknown);
+
+public enum PlanStatus { Unknown, Pending, InProgress, Completed }
+
+public enum PlanPriority { Unknown, Low, Medium, High }
+
 /// <param name="ContextUsed">In tokens.</param>
 /// <param name="ContextSize">In tokens.</param>
 public sealed record Usage(long ContextUsed, long ContextSize, Cost? Cost = null) : EventData;
@@ -111,9 +123,10 @@ public sealed record Cost(decimal Amount, string Currency);
 /// </summary>
 /// <param name="Models">What this login can use.</param>
 /// <param name="Efforts">The levels of effort, empty for an agent without them.</param>
+/// <param name="Subscription">True for a subscription, false for a paid key, null while unknown.</param>
 public sealed record Account(
     LoginState Login, IReadOnlyList<AccountLimit>? Limits = null, IReadOnlyList<AgentOption>? Models = null,
-    IReadOnlyList<AgentOption>? Efforts = null) : EventData;
+    IReadOnlyList<AgentOption>? Efforts = null, bool? Subscription = null) : EventData;
 
 public sealed record AgentOption(string Id, string Name, string? Description = null);
 

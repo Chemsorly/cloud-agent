@@ -21,6 +21,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
 {
     public const string Key = "key-of-the-session-0123456789";
     public const string AgentToken = RunnerProgram.AgentToken;
+    public static readonly object EnvironmentLock = new();
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static int _lastPort = Random.Shared.Next(30_000, 31_500);
 
@@ -131,8 +132,11 @@ internal sealed class RunnerProcess : IAsyncDisposable
 
     public void LoseAnswers(int count) => Interlocked.Exchange(ref _loseAnswers, count);
 
-    public void StartProcess() =>
-        _process = RunnerProgram.Start(Session, $"http://localhost:{_apiPort}", Key, Drive, _port, _output.Enqueue);
+    public void StartProcess()
+    {
+        lock (EnvironmentLock)
+            _process = RunnerProgram.Start(Session, $"http://localhost:{_apiPort}", Key, Drive, _port, _output.Enqueue);
+    }
 
     /// <summary>Everything the agent has said.</summary>
     public static string Text(IEnumerable<EventData> log) => string.Concat(log.OfType<AgentText>().Select(t => t.Text));

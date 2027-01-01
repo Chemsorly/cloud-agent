@@ -33,6 +33,9 @@ public sealed class ChatLog
     /// <summary>The newest state of what is not part of the conversation.</summary>
     public Usage? Usage { get; private set; }
 
+    /// <summary>The agent's current task list, outside of the turns.</summary>
+    public Plan? Plan { get; private set; }
+
     /// <param name="draft">Null when it is the same as before.</param>
     public void Add(IEnumerable<SessionEvent> events, IReadOnlyList<Entry>? draft)
     {
@@ -64,6 +67,9 @@ public sealed class ChatLog
             return; // From a newer version. After a reload the app knows it.
         if (data is Usage usage)
             Usage = usage;
+        // NOTE [WARNING] src/CloudAgent.Chat/ChatLog.cs:70 — Plan is reconstructed only from events in the loaded page (the newest 300 on initial load). If the latest plan event is older than that window (for example a long turn with more than 300 tool updates after the plan was posted), Log.Plan stays null and the task list disappears on reload; the runner mutes history on session load and does not resend the current plan, so nothing restores it.
+        if (data is Plan plan)
+            Plan = plan;
         if (KeyOf(data, entry.Turn, entry.Seq) is not { } key)
             return;
         if (_places.TryGetValue(key, out var place))
@@ -85,6 +91,8 @@ public sealed class ChatLog
                 continue;
             if (data is Usage usage)
                 Usage = usage;
+            if (data is Plan plan)
+                Plan = plan;
             if (KeyOf(data, entry.Turn, 0) is not { } key)
                 continue;
             var now = DateTimeOffset.UtcNow;

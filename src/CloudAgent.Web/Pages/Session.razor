@@ -63,6 +63,7 @@ else
         </ChatView>
     </div>
     <div class="write">
+        <ContextMeter Of="_feed.Log.Usage" ShowCost="ShowsCost(session)" />
         @if (_problem is not null)
         {
             <Note Kind="bad" Title="@_problem" />
@@ -304,6 +305,14 @@ else
     /// <summary>Not while something waits: that is what happens next.</summary>
     private static bool CanContinue(SessionInfo session) =>
         session.State is SessionState.Ready or SessionState.Asleep && session.Waiting is not { Count: > 0 };
+
+    /// <summary>With a subscription the amount the agent names is not what somebody pays.</summary>
+    private bool ShowsCost(SessionInfo session)
+    {
+        // NOTE [WARNING] src/CloudAgent.Web/Pages/Session.razor:313 — `ShowsCost` returns `true` before `Feed.Offer`/the agent's `Account` is loaded and whenever `Account.Subscription` is `null`, so a named cost is shown for a subscription until the separate list feed catches up; the `Limits` fallback is also unreliable because `RunnerStore` merges persisted account JSON across credential changes.
+        var account = Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent)?.Account;
+        return account is null || account.Subscription == false || account.Subscription is null && account.Limits is not { Count: > 0 };
+    }
 
     private Task ContinueAsync() => SendAsync(new Prompt(Guid.NewGuid(), "Continue."));
 
