@@ -127,7 +127,7 @@ internal sealed class WorkspaceCaller(HttpClient http, NpgsqlDataSource database
             if (sending is not null)
             {
                 if (!sending.IsCompleted)
-                    waiting.Cancel();
+                    await waiting.CancelAsync();
                 try
                 {
                     await sending;

@@ -54,9 +54,9 @@ window.cloudAgent = {
         let next = 0;
         const notify = (method, ...args) => {
             try {
-                return Promise.resolve(listener.invokeMethodAsync(method, ...args)).catch(() => { });
+                Promise.resolve(listener.invokeMethodAsync(method, ...args)).catch(() => { });
             } catch {
-                return Promise.resolve();
+                // The listener is gone.
             }
         };
         const take = (picked, hasFolder) => {
@@ -70,28 +70,27 @@ window.cloudAgent = {
             }
             notify('OnPicked', entries, hasFolder);
         };
+        const isFolder = item => {
+            try {
+                return item.webkitGetAsEntry?.()?.isDirectory === true;
+            } catch {
+                return false;
+            }
+        };
         const collect = dataTransfer => {
+            const items = [...(dataTransfer.items ?? [])].filter(item => item.kind === 'file');
+            if (!items.length || !items.some(item => typeof item.webkitGetAsEntry === 'function'))
+                return { picked: [...dataTransfer.files], hasFolder: false };
             const picked = [];
             let hasFolder = false;
-            const items = [...(dataTransfer.items ?? [])].filter(item => item.kind === 'file');
-            if (items.length && items.some(item => typeof item.webkitGetAsEntry === 'function')) {
-                for (const item of items) {
-                    let isFolder = false;
-                    try {
-                        isFolder = item.webkitGetAsEntry?.()?.isDirectory === true;
-                    } catch {
-                        // No entry for this item, so it is treated like a file.
-                    }
-                    if (isFolder) {
-                        hasFolder = true;
-                        continue;
-                    }
-                    const file = item.getAsFile();
-                    if (file)
-                        picked.push(file);
+            for (const item of items) {
+                if (isFolder(item)) {
+                    hasFolder = true;
+                    continue;
                 }
-            } else {
-                picked.push(...dataTransfer.files);
+                const file = item.getAsFile();
+                if (file)
+                    picked.push(file);
             }
             if (!picked.length && !hasFolder && dataTransfer.files?.length)
                 picked.push(...dataTransfer.files);
@@ -187,7 +186,7 @@ window.cloudAgent = {
                 panel.removeEventListener('dragleave', left);
                 panel.removeEventListener('drop', dropped);
                 panel.classList.remove('drop');
-                for (const key of [...running.keys()])
+                for (const key of running.keys())
                     cancel(key);
                 files.clear();
             }

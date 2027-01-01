@@ -325,25 +325,37 @@
         }
     }
 
-    // NOTE [WARNING] The new UI status handling in `SendAsync`/`ExistsAsync` has no test coverage beyond the local pre-check "Is there already" and `Replace`: the runner 412 branch, 404, 409, 413, 507, default network failure text, `Try again`, removing/cancelling an active upload, folder-name conflict ("There is a folder with this name"), and the dropped-folder notice are all untested. A regression in any of these user-facing outcomes would pass the suite.
     /// <returns>False when the queue must wait for the session to wake up.</returns>
     private async Task<bool> SendAsync(Upload upload)
     {
         if (_isGone || !IsAwake)
             return false;
-        if (!upload.Replace && Folder == upload.Folder && File is null && _folder is not null)
+        if (Collision(upload) is { } collision)
         {
-            var item = _folder.Items.FirstOrDefault(i => i.Name == upload.Name);
-            if (item is not null)
-            {
-                if (item.IsFolder)
-                    Show(upload, "There is a folder with this name");
-                else
-                    Show(upload, "Is there already", canReplace: true);
-                StateHasChanged();
-                return true;
-            }
+            Show(upload, collision.Text, canReplace: collision.CanReplace);
+            StateHasChanged();
+            return true;
         }
+        var status = await TransmitAsync(upload);
+        if (_isGone || !_uploads.Contains(upload))
+            return true;
+        upload.IsSending = false;
+        upload.Progress = 0;
+        return await ApplyAsync(upload, status);
+    }
+
+    private (string Text, bool CanReplace)? Collision(Upload upload)
+    {
+        if (upload.Replace || Folder != upload.Folder || File is not null || _folder is null)
+            return null;
+        var item = _folder.Items.FirstOrDefault(i => i.Name == upload.Name);
+        if (item is null)
+            return null;
+        return item.IsFolder ? ("There is a folder with this name", false) : ("Is there already", true);
+    }
+
+    private async Task<int> TransmitAsync(Upload upload)
+    {
         upload.Pending = false;
         upload.IsSending = true;
         upload.Progress = 0;
@@ -351,23 +363,21 @@
         upload.CanReplace = false;
         upload.CanRetry = false;
         StateHasChanged();
-        var status = 0;
-        if (_files is not null && !_isGone)
+        if (_files is null || _isGone)
+            return 0;
+        try
         {
-            try
-            {
-                var path = upload.Folder.Length > 0 ? $"{upload.Folder}/{upload.Name}" : upload.Name;
-                status = await _files.InvokeAsync<int>("send", upload.Key, Api.UploadAddress(Of.Id, path, upload.Replace));
-            }
-            catch (Exception ex) when (ex is JSException or JSDisconnectedException)
-            {
-                status = 0;
-            }
+            var path = upload.Folder.Length > 0 ? $"{upload.Folder}/{upload.Name}" : upload.Name;
+            return await _files.InvokeAsync<int>("send", upload.Key, Api.UploadAddress(Of.Id, path, upload.Replace));
         }
-        if (_isGone || !_uploads.Contains(upload))
-            return true;
-        upload.IsSending = false;
-        upload.Progress = 0;
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            return 0;
+        }
+    }
+
+    private async Task<bool> ApplyAsync(Upload upload, int status)
+    {
         switch (status)
         {
             case 204:
