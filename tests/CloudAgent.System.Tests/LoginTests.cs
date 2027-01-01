@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using CloudAgent.Contracts;
 using CloudAgent.TestHost;
 using Microsoft.Playwright;
@@ -153,9 +154,27 @@ public sealed class LoginTests(LoginServer server) : PageTests, IClassFixture<Lo
     }
 
     [Fact]
+    public async Task The_profile_says_who_is_signed_in()
+    {
+        var page = await OpenAsync("/profile", "alice");
+        await Expect(page.Locator(".facts dt")).ToHaveTextAsync(["Name", "User name", "Signed in with", "Subject", "Login ends"]);
+        await Expect(page.GetByText("Alice A", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("alice", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Counts from the last use.", new() { Exact = true })).ToBeVisibleAsync();
+
+        var response = await page.APIRequest.GetAsync($"{_system.Address}{Routes.Me}");
+        Assert.Equal(200, response.Status);
+        var me = JsonSerializer.Deserialize<Me>(await response.TextAsync(), ContractJson.Options)!;
+        Assert.Equal(("Alice A", "alice", "localhost"), (me.Name, me.UserName, me.SignedInWith));
+        Assert.False(string.IsNullOrEmpty(me.Subject));
+        Assert.NotNull(me.Until);
+        Assert.InRange(me.Until.Value, DateTimeOffset.UtcNow.AddSeconds(-10), DateTimeOffset.UtcNow.AddSeconds(60));
+    }
+
+    [Fact]
     public async Task Signing_out_ends_the_login_of_this_browser()
     {
-        var page = await OpenAsync("/settings", "alice");
+        var page = await OpenAsync("/profile", "alice");
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await Expect(page.GetByText("You are signed out")).ToBeVisibleAsync(new() { Timeout = 60_000 });
         Assert.Equal(401, (await page.APIRequest.GetAsync($"{_system.Address}{Routes.Sessions}")).Status);
@@ -173,7 +192,7 @@ public sealed class LoginTests(LoginServer server) : PageTests, IClassFixture<Lo
         await page.GetByLabel("Task").FillAsync("Half a thought");
         await page.WaitForFunctionAsync("() => localStorage.getItem('unsent new') === 'Half a thought'");
 
-        await page.GotoAsync($"{_system.Address}/settings");
+        await page.GotoAsync($"{_system.Address}/profile");
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await Expect(page.GetByText("You are signed out")).ToBeVisibleAsync(new() { Timeout = 60_000 });
         Assert.Null(await page.EvaluateAsync<string?>("() => localStorage.getItem('unsent new')"));

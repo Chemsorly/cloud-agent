@@ -102,9 +102,12 @@ internal static class Login
                         }
                         context.Properties!.Items[Began] = $"{DateTimeOffset.UtcNow:O}";
                         // The cookie travels with every request, so it has only what is needed.
-                        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
-                            [new Claim("iss", user.FindFirstValue("iss")!), new Claim("sub", user.FindFirstValue("sub")!)],
-                            CookieAuthenticationDefaults.AuthenticationScheme));
+                        var claims = new List<Claim> { new("iss", user.FindFirstValue("iss")!), new("sub", user.FindFirstValue("sub")!) };
+                        if (user.FindFirstValue("name") is { } name)
+                            claims.Add(new Claim("name", Cut(name)));
+                        if (user.FindFirstValue("preferred_username") is { } userName)
+                            claims.Add(new Claim("preferred_username", Cut(userName)));
+                        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
                         return Task.CompletedTask;
                     },
                     // Cancelled, took too long, or the back button. The page offers another try.
@@ -138,6 +141,17 @@ internal static class Login
     {
         app.MapPost(Routes.SignOut, (HttpContext context) => context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme))
             .WithMetadata(new CallerMetadata(Caller.Browser));
+        app.MapGet(Routes.Me, (HttpContext context) =>
+        {
+            var user = context.User;
+            var issuer = user.FindFirstValue("iss")!;
+            return new Me(
+                user.FindFirstValue("name"),
+                user.FindFirstValue("preferred_username"),
+                Uri.TryCreate(issuer, UriKind.Absolute, out var address) ? address.Host : issuer,
+                user.FindFirstValue("sub")!,
+                context.LoginEnd());
+        }).WithMetadata(new CallerMetadata(Caller.Browser));
         app.MapGet(Routes.Login, async (HttpContext context, string? to, bool? again) =>
         {
             var properties = new AuthenticationProperties
@@ -179,6 +193,9 @@ internal static class Login
         login?.Items.TryGetValue(Began, out var text) == true && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, out var time)
             ? time
             : null;
+
+    internal static string Cut(string value) =>
+        value.Length <= 100 ? value : value[..(char.IsHighSurrogate(value[99]) ? 99 : 100)];
 
     private static void Fail(HttpContext context, Exception? reason)
     {

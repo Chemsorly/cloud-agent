@@ -149,6 +149,12 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<UserSettings>(ContractJson.Options))!;
     }
 
+    public async Task<Me> ReadMeAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, Routes.Me, null);
+        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<Me>(ContractJson.Options))!;
+    }
+
     /// <returns>A text when something is wrong.</returns>
     public async Task<string?> StoreSettingsAsync(UserSettings settings)
     {

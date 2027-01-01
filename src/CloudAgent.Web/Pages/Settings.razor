@@ -1,7 +1,5 @@
 @page "/settings"
 @inject Api Api
-@inject NavigationManager Navigation
-@inject IJSRuntime Js
 
 <PageTitle>Settings</PageTitle>
 <Header Title="Settings" />
@@ -59,9 +57,6 @@
                     </ul>
                 }
                 <div><button type="button" class="btn" @onclick="() => _variable = new ValueEdit()"><Icon Name="plus" />Add variable</button></div>
-            </section>
-            <section>
-                <div><button type="button" class="btn" @onclick="SignOutAsync">Sign out</button></div>
             </section>
         }
     </div>
@@ -189,30 +184,6 @@
         }
         await ReadAsync();
         return null;
-    }
-
-    private async Task SignOutAsync()
-    {
-        try
-        {
-            await Api.SignOutAsync();
-        }
-        catch (HttpRequestException)
-        {
-            _problem = Unreachable;
-            return;
-        }
-        try
-        {
-            // Texts that were not sent.
-            await Js.InvokeVoidAsync("cloudAgent.forgetTexts");
-        }
-        catch (JSException)
-        {
-            // Not allowed, so there is nothing.
-        }
-        // Loads everything anew, so nothing of this person stays in memory.
-        Navigation.NavigateTo("signed-out", forceLoad: true);
     }
 
     private sealed class ValueEdit

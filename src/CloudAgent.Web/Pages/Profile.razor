@@ -1,0 +1,95 @@
+@page "/profile"
+@inject Api Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<PageTitle>Profile</PageTitle>
+<Header Title="Profile" />
+<div class="scroll">
+    <div class="page settings">
+        @if (_problem is not null)
+        {
+            <Note Kind="bad" Title="That didn't work" Text="@_problem" />
+        }
+        @if (_me is { } me)
+        {
+            <section>
+                <dl class="facts">
+                    @if (!string.IsNullOrWhiteSpace(me.Name))
+                    {
+                        <dt>Name</dt>
+                        <dd>@me.Name</dd>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(me.UserName))
+                    {
+                        <dt>User name</dt>
+                        <dd>@me.UserName</dd>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(me.SignedInWith))
+                    {
+                        <dt>Signed in with</dt>
+                        <dd>@me.SignedInWith</dd>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(me.Subject))
+                    {
+                        <dt>Subject</dt>
+                        <dd>@me.Subject</dd>
+                    }
+                    @if (me.Until is { } until)
+                    {
+                        <dt>Login ends</dt>
+                        <dd>@until.ToLocalTime().ToString("d MMM yyyy, HH:mm") <span class="muted">Counts from the last use.</span></dd>
+                    }
+                </dl>
+            </section>
+        }
+        <section>
+            <div><button type="button" class="btn" @onclick="SignOutAsync">Sign out</button></div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private const string Unreachable = "The server can't be reached. Nothing was changed.";
+
+    private Me? _me;
+    private string? _problem;
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        try
+        {
+            _me = await Api.ReadMeAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The profile can't be loaded.";
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        try
+        {
+            await Api.SignOutAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _problem = Unreachable;
+            return;
+        }
+        try
+        {
+            // Texts that were not sent.
+            await Js.InvokeVoidAsync("cloudAgent.forgetTexts");
+        }
+        catch (JSException)
+        {
+            // Not allowed, so there is nothing.
+        }
+        // Loads everything anew, so nothing of this person stays in memory.
+        Navigation.NavigateTo("signed-out", forceLoad: true);
+    }
+}
