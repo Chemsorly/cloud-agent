@@ -49,12 +49,14 @@ internal sealed class ApiSettings
     public static ApiSettings From(IConfiguration configuration)
     {
         var settings = configuration.Get<ApiSettings>()!;
-        foreach (var (name, value) in new[]
+        (string, string?)[] login = settings.Login is { IsLocal: false } server
+            ? [("Login:ClientSecret", server.ClientSecret), ("Login:Group", server.Group)]
+            : [("Login:Authority or Login:AdminPassword", settings.Login?.AdminPassword)];
+        foreach (var (name, value) in new (string, string?)[]
                  {
                      (nameof(Postgres), settings.Postgres), (nameof(MasterKey), settings.MasterKey),
-                     (nameof(ControllerKey), settings.ControllerKey), ("Login:Authority", settings.Login?.Authority),
-                     ("Login:ClientSecret", settings.Login?.ClientSecret), ("Login:Group", settings.Login?.Group)
-                 })
+                     (nameof(ControllerKey), settings.ControllerKey)
+                 }.Concat(login))
             if (string.IsNullOrWhiteSpace(value))
                 throw new InvalidOperationException($"The setting {name} is missing.");
         if (settings.MasterKey.Length < 32)

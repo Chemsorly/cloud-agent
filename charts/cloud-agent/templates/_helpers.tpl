@@ -45,3 +45,10 @@ podAntiAffinity:
 - { name: Limit__DriveGi, value: {{ .Values.sessions.limit.driveGi | quote }} }
 - { name: Limit__Root, value: {{ .Values.sessions.root.allowed | quote }} }
 {{- end }}
+
+{{/* A hook that runs before everything else is changed, and is then deleted. Lower numbers come first. */}}
+{{- define "cloud-agent.before" -}}
+helm.sh/hook: pre-install,pre-upgrade
+helm.sh/hook-weight: {{ . | quote }}
+helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+{{- end }}

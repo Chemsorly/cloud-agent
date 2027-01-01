@@ -47,12 +47,17 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.status.existingSecret }}, key: {{ .Values.status.keyKey }} } }
             {{- end }}
             - { name: PublicAddress, value: {{ .Values.address | default (printf "https://%s" (required "address or ingress.host is needed" (.Values.address | default .Values.ingress.host))) | quote }} }
-            - { name: Login__Authority, value: {{ required "login.authority is needed" .Values.login.authority | quote }} }
+            {{- if .Values.login.authority }}
+            - { name: Login__Authority, value: {{ .Values.login.authority | quote }} }
             - { name: Login__ClientId, value: {{ .Values.login.clientId | quote }} }
             - name: Login__ClientSecret
               valueFrom: { secretKeyRef: { name: {{ required "login.existingSecret is needed" .Values.login.existingSecret }}, key: {{ .Values.login.clientSecretKey }} } }
             - { name: Login__Group, value: {{ required "login.group is needed" .Values.login.group | quote }} }
             - { name: Login__GroupClaim, value: {{ .Values.login.groupClaim | quote }} }
+            {{- else }}
+            - name: Login__AdminPassword
+              valueFrom: { secretKeyRef: { name: {{ .Values.login.admin.existingSecret | default "cloud-agent-admin" }}, key: {{ .Values.login.admin.passwordKey }} } }
+            {{- end }}
             - { name: Login__Lifetime, value: {{ .Values.login.lifetime | quote }} }
             - { name: Login__MaxLifetime, value: {{ .Values.login.maxLifetime | quote }} }
             - { name: IdleTime, value: {{ .Values.sessions.idleTime | quote }} }

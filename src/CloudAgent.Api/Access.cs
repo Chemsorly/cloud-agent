@@ -8,7 +8,7 @@ namespace CloudAgent.Api;
 /// <summary>Who may call an endpoint. Each kind of caller has its port and its proof.</summary>
 internal enum Caller
 {
-    /// <summary>Public port, no proof: the files of the web app, which are the same for everybody.</summary>
+    /// <summary>Public port, no proof: the files of the web app, which are the same for everybody, and signing in.</summary>
     Anyone,
     /// <summary>Public port, signed in.</summary>
     Browser,
@@ -52,7 +52,7 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
 
         var allowed = caller switch
         {
-            Caller.Anyone => true,
+            Caller.Anyone => IsOwnPage(context.Request),
             Caller.Browser => context.GetEndpoint() is null || Owner.From(context.User) is not null && IsOwnPage(context.Request),
             Caller.Runner => Guid.TryParse(context.GetRouteValue("session") as string, out var session)
                              && HasKey(context, keys.For(session)),
@@ -63,7 +63,7 @@ internal sealed class AccessCheck(RequestDelegate next, ApiSettings settings, Se
         return allowed ? next(context) : Refuse(context, StatusCodes.Status401Unauthorized);
     }
 
-    /// <summary>The cookie alone is not enough to change something: a browser may send it for another site.</summary>
+    /// <summary>The cookie alone is not enough to change something: a browser may send it for another site. Nor may one sign somebody in.</summary>
     private static bool IsOwnPage(HttpRequest request) =>
         HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || request.Headers.ContainsKey(Routes.OwnHeader);
 

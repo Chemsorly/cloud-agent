@@ -42,15 +42,17 @@ var app = builder.Build();
 await Database.UpdateAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
 
 app.UsePublicAddress(settings);
-app.UseHeaders();
+app.UseHeaders(settings.Login);
 app.UseLogin();
 app.UseMiddleware<AccessCheck>();
+// After the check, so calls to the internal port don't count as tries.
+app.UseRateLimiter();
 app.MapBrowser();
 app.MapRunner();
 app.MapController();
 app.MapHealth();
 app.MapStatus(settings);
-app.MapLogin();
+app.MapLogin(settings.Login);
 app.MapWebApp();
 // Not Run(): after the "await" above, that would block a thread of the pool for good.
 await app.RunAsync();

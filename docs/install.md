@@ -5,7 +5,6 @@
 - **Kubernetes** with a network plugin that enforces network policies. Without that, sessions can reach your private network.
 - **Postgres** 18 or 19, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
-- **A login server** with OpenID Connect, for example Keycloak.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
 - **A login for the agent.** For Claude: a token of your subscription from `claude setup-token`, or an API key.
 
@@ -14,19 +13,11 @@ from `claude setup-token` only that person should be in the group. Use an API ke
 
 Nodes can be x86 or ARM.
 
-## Login server
-
-Create a confidential client with the authorization code flow:
-
-- Redirect address: `https://<your host>/signin-oidc`
-- The **ID token** needs a claim with the groups of the user, by default `groups`. Keycloak: a mapper of the type "Group Membership", without the full path.
-
-Whoever is in the group you name below may use everything. The group is only looked at when somebody signs in. Taken out of it, a login lasts until
-it hasn't been used for `login.lifetime` (7 days), and never longer than `login.maxLifetime` (30 days). A new master key ends all logins at once.
+There is one account, `admin`, with a password. That is enough for one person. For more, or for a second factor, use a [login server](#login-server).
 
 ## Secrets
 
-The chart only names them.
+The chart only names them. Only the password of `admin` it makes itself.
 
 ```sh
 kubectl create namespace cloud-agent
@@ -40,14 +31,12 @@ kubectl -n cloud-agent create secret generic cloud-agent-keys \
 |---|---|---|
 | `cloud-agent-keys` | `master-key`, `controller-key` | Random, the first with at least 32 characters |
 | `cloud-agent-database` | `username`, `password` | |
-| `cloud-agent-login` | `client-secret` | Of the client on the login server |
 | `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Every key becomes a variable in the sessions |
 
 Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
 
 ```sh
 kubectl -n cloud-agent create secret generic cloud-agent-database --from-file=username=db-user --from-file=password=db-password
-kubectl -n cloud-agent create secret generic cloud-agent-login --from-file=client-secret=client-secret
 kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAUDE_CODE_OAUTH_TOKEN=claude-token
 ```
 
@@ -60,10 +49,6 @@ kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAU
 ingress:
   enabled: true
   host: agents.example.com
-login:
-  authority: https://login.example.com/realms/home
-  group: agents
-  existingSecret: cloud-agent-login
 database:
   host: postgres.example.com
   existingSecret: cloud-agent-database
@@ -78,6 +63,12 @@ agents:
 git clone https://github.com/Chemsorly/cloud-agent
 cd cloud-agent
 helm upgrade --install cloud-agent charts/cloud-agent --namespace cloud-agent --values values.yaml
+```
+
+Then read the password, and sign in as `admin`:
+
+```sh
+kubectl -n cloud-agent get secret cloud-agent-admin -o jsonpath='{.data.password}' | base64 -d
 ```
 
 Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yaml): limits, defaults, storage, sudo, metrics.
@@ -111,6 +102,49 @@ didn't choose it. So it needs a login of its own, or only rights that every agen
 
 **Sudo** is off. With `sessions.root.allowed` a session can become root in its container. It then runs in a user namespace, which needs
 Kubernetes 1.36 and Linux 6.3 on the node, and a storage driver that can do it.
+
+## The password of `admin`
+
+The chart makes it once. Updates don't change it, and it stays when the chart is uninstalled. For another one, delete the secret, run the
+`helm upgrade` from above again, and restart the API. This ends all logins that were made with the old password:
+
+```sh
+kubectl -n cloud-agent delete secret cloud-agent-admin
+helm upgrade --install cloud-agent charts/cloud-agent --namespace cloud-agent --values values.yaml
+kubectl -n cloud-agent rollout restart deployment cloud-agent-api
+```
+
+Or make a secret of your own, with a long random value in the key `password`, and name it in `login.admin.existingSecret`.
+
+Each address has five tries per minute and replica. The address is the last one in the header `X-Forwarded-For`, which the ingress adds. With
+another proxy in front of the ingress, all people can have the same address, and share the five tries.
+
+## Login server
+
+With a login server, only that counts, and `admin` can't sign in any more. To the app you are then **another person**: you don't see the
+sessions and settings of `admin`.
+
+It can be any with OpenID Connect, for example Keycloak. Create a confidential client with the authorization code flow:
+
+- Redirect address: `https://<your host>/signin-oidc`
+- The **ID token** needs a claim with the groups of the user, by default `groups`. Keycloak: a mapper of the type "Group Membership", without the full path.
+
+Make a secret with the client secret, from a file as above, and name both in the values:
+
+```sh
+kubectl -n cloud-agent create secret generic cloud-agent-login --from-file=client-secret=client-secret
+```
+
+```yaml
+# values.yaml
+login:
+  authority: https://login.example.com/realms/home
+  group: agents
+  existingSecret: cloud-agent-login
+```
+
+Whoever is in the group may use everything. The group is only looked at when somebody signs in. Taken out of it, a login lasts until it
+hasn't been used for `login.lifetime` (7 days), and never longer than `login.maxLifetime` (30 days). A new master key ends all logins at once.
 
 ## Check an image
 
@@ -183,6 +217,8 @@ widget:
 | What you see | Where to look |
 |---|---|
 | "This session can't start" | The text below it comes from the cluster, for example a missing secret |
+| "This password is wrong", with a secret of your own | A line break at the end of the value |
+| "Too many tries", without any | Something in front of the ingress hides the addresses, see [the password](#the-password-of-admin) |
 | "You have no access" | The claim with the groups is not in the ID token, or has another name |
 | "Signing in didn't work" | Log of the API. Often the redirect address, or a host name that isn't the one in the address bar (`address`) |
 | Live updates stop after a minute | The ingress cuts long answers |

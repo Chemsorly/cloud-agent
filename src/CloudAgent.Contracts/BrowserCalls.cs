@@ -35,6 +35,8 @@ public sealed record Seen(long Seq);
 
 public sealed record NewName(string Name);
 
+public sealed record PasswordLogin(string Password);
+
 public sealed record Me(string? Name, string? UserName, string SignedInWith, string Subject, DateTimeOffset? Until);
 
 /// <summary>What a browser gets from <see cref="Routes.SessionsStream"/>: first all sessions, then what has changed.</summary>
