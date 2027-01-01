@@ -41,6 +41,21 @@ public sealed class RightsTests
         Assert.Contains("No such file", await cluster.InSessionAsync(session, "ls /var/run/secrets/kubernetes.io"));
     }
 
+    [Fact]
+    public async Task Git_gives_the_token_to_GitHub_and_to_nobody_else()
+    {
+        var cluster = await Cluster.Shared;
+        var session = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(session, turns: 1);
+
+        Task<string> LoginAsync(string host, string token) => cluster.InSessionAsync(session,
+            $"printf 'protocol=https\nhost={host}\n\n' | GH_TOKEN={token} GIT_TERMINAL_PROMPT=0 git credential fill");
+
+        Assert.Contains("password=abc", await LoginAsync("github.com", "abc"));
+        Assert.Contains("could not read Username", await LoginAsync("github.com", ""));
+        Assert.Contains("could not read Username", await LoginAsync("example.com", "abc"));
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task Sudo_works_only_with_the_option(bool root)
     {

@@ -8,20 +8,22 @@ namespace CloudAgent.System.Tests;
 
 /// <summary>The chat view with everything it can show.</summary>
 [Collection(nameof(Alone))]
-public sealed class GalleryTests : IAsyncLifetime
+public sealed class GalleryTests : PageTests
 {
     private readonly GalleryApp _gallery = new();
 
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync() => await _gallery.DisposeAsync();
+    public override async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await _gallery.DisposeAsync();
+    }
 
     [Theory]
     [InlineData("desktop", ColorScheme.Light), InlineData("desktop", ColorScheme.Dark)]
     [InlineData("phone", ColorScheme.Light), InlineData("phone", ColorScheme.Dark)]
     public async Task Everything_can_be_drawn(string device, ColorScheme colors)
     {
-        var page = await (await Shared.Browsers).OpenAsync(_gallery.Address, null, phone: device == "phone", colors: colors);
+        var page = await OpenPageAsync(_gallery.Address, null, phone: device == "phone", colors: colors);
         var problems = new List<string>();
         page.Dialog += (_, dialog) => problems.Add($"script ran: {dialog.Message}");
         page.Request += (_, request) =>
@@ -49,7 +51,7 @@ public sealed class GalleryTests : IAsyncLifetime
     [Theory, InlineData("chromium"), InlineData("webkit")]
     public async Task A_long_chat_opens_at_the_end_and_stays_where_somebody_reads(string browser)
     {
-        var page = await (await Shared.Browsers).OpenAsync($"{_gallery.Address}/long", null, browser, phone: true);
+        var page = await OpenPageAsync($"{_gallery.Address}/long", null, browser, phone: true);
         var chat = page.Locator(".chat");
         await Expect(page.GetByText("Answer number 134.")).ToBeInViewportAsync();
 

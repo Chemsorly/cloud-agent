@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":3,"error":{"code":-32003,"message":"API Error: Server is temporarily limiting requests (not your usage limit)","data":{"errorKind":"rate_limit"}}}
+{"jsonrpc":"2.0","id":4,"error":{"code":-32603,"message":"Internal error: API Error: 529 Overloaded. This is a server-side issue, usually temporary.","data":{"errorKind":"server_error"}}}

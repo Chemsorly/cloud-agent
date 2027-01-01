@@ -5,7 +5,7 @@ using static Microsoft.Playwright.Assertions;
 
 namespace CloudAgent.System.Tests;
 
-public sealed class SettingsTests(WithoutRunners fixture) : IClassFixture<WithoutRunners>
+public sealed class SettingsTests(WithoutRunners fixture) : PageTests, IClassFixture<WithoutRunners>
 {
     private readonly CloudAgent.TestHost.Installation _system = fixture.System;
 
@@ -13,7 +13,7 @@ public sealed class SettingsTests(WithoutRunners fixture) : IClassFixture<Withou
     public async Task Instructions_servers_and_variables_reach_the_next_start(bool phone)
     {
         var session = await _system.NewSessionAsync();
-        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/", session.User, phone: phone);
+        var page = await OpenPageAsync($"{_system.Address}/", session.User, phone: phone);
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
         await page.GetByLabel("Instructions").FillAsync("Answer in short sentences.");
         await page.GetByText("Save instructions").ClickAsync();

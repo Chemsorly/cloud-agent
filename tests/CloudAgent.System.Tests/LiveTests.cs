@@ -6,12 +6,12 @@ using static Microsoft.Playwright.Assertions;
 
 namespace CloudAgent.System.Tests;
 
-public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRunners>
+public sealed class LiveTests(WithoutRunners fixture) : PageTests, IClassFixture<WithoutRunners>
 {
     private readonly Installation _system = fixture.System;
 
     private async Task<IPage> OpenAsync(TestSession session, string browser = "chromium", bool phone = false) =>
-        await (await Shared.Browsers).OpenAsync($"{_system.Address}/s/{session.Id}", session.User, browser, phone);
+        await OpenPageAsync($"{_system.Address}/s/{session.Id}", session.User, browser, phone);
 
     private static Entry Draft(EventData data) => new(1, data.Type, data.ToJson());
 
@@ -92,7 +92,7 @@ public sealed class LiveTests(WithoutRunners fixture) : IClassFixture<WithoutRun
     [Fact]
     public async Task A_session_can_be_started_from_the_list()
     {
-        var page = await (await Shared.Browsers).OpenAsync(_system.Address, $"user-{Guid.NewGuid():N}");
+        var page = await OpenPageAsync(_system.Address, $"user-{Guid.NewGuid():N}");
         await page.GetByLabel("Task").FillAsync("Look around");
         await page.GetByRole(AriaRole.Button, new() { Name = "Start" }).ClickAsync();
 

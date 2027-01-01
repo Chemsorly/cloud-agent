@@ -7,7 +7,7 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>With a real login server. The login ends 25 seconds after its last use.</summary>
-public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
+public sealed class LoginTests(LoginServer server) : PageTests, IClassFixture<LoginServer>
 {
     private readonly CloudAgent.TestHost.Installation _system = server.System;
 
@@ -16,7 +16,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     /// <summary>Somebody who isn't signed in and opens a page.</summary>
     private async Task<IPage> OpenAsync(string path, string user)
     {
-        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}{path}", null);
+        var page = await OpenPageAsync($"{_system.Address}{path}", null);
         if (!path.StartsWith(Routes.Login))
             await Button(page).ClickAsync();
         await SignInAsync(page, user);
@@ -55,7 +55,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     [Theory, InlineData("desktop", ColorScheme.Light), InlineData("phone", ColorScheme.Dark)]
     public async Task Somebody_who_is_not_signed_in_sees_only_the_way_in(string device, ColorScheme colors)
     {
-        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null, phone: device == "phone", colors: colors);
+        var page = await OpenPageAsync($"{_system.Address}/new", null, phone: device == "phone", colors: colors);
         await Expect(Button(page)).ToBeVisibleAsync();
         await Expect(page.GetByText("New session")).ToHaveCountAsync(0);
         await Expect(page).ToHaveURLAsync($"{_system.Address}/new");
@@ -65,7 +65,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     [Fact]
     public async Task The_page_behind_the_way_in_goes_without_an_error()
     {
-        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null);
+        var page = await OpenPageAsync($"{_system.Address}/new", null);
         var errors = new List<string>();
         page.Console += (_, message) =>
         {
@@ -109,7 +109,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
         {
             ["Login:Lifetime"] = "01:00:00", ["Login:MaxLifetime"] = "00:00:15"
         });
-        var page = await (await Shared.Browsers).OpenAsync($"{system.Address}{Routes.Login}", null);
+        var page = await OpenPageAsync($"{system.Address}{Routes.Login}", null);
         await SignInAsync(page, "alice");
         await Expect(page.GetByText("No sessions yet")).ToBeVisibleAsync();
         // The open list ends too, not only the next call.
@@ -120,7 +120,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     [Fact]
     public async Task Signing_in_in_another_tab_is_enough()
     {
-        var first = await (await Shared.Browsers).OpenAsync($"{_system.Address}/new", null);
+        var first = await OpenPageAsync($"{_system.Address}/new", null);
         await Expect(Button(first)).ToBeVisibleAsync();
         var second = await first.Context.NewPageAsync();
         await second.GotoAsync($"{_system.Address}{Routes.Login}");
@@ -213,7 +213,7 @@ public sealed class LoginTests(LoginServer server) : IClassFixture<LoginServer>
     [Fact]
     public async Task A_failed_way_back_from_the_login_is_explained()
     {
-        var page = await (await Shared.Browsers).OpenAsync($"{_system.Address}/signin-oidc?code=made-up&state=made-up", null);
+        var page = await OpenPageAsync($"{_system.Address}/signin-oidc?code=made-up&state=made-up", null);
         await Expect(page.GetByText("Signing in didn't work")).ToBeVisibleAsync();
     }
 }

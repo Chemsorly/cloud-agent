@@ -58,6 +58,7 @@ public sealed class AccessTests(ApiFixture api)
         var page = (await client.GetAsync("/s/anything")).Headers.GetValues("Content-Security-Policy").Single();
         Assert.StartsWith("default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-", page);
         Assert.DoesNotContain("unsafe-inline", page);
+        Assert.True((await client.GetAsync(Routes.Sessions)).Headers.CacheControl!.NoStore);
     }
 
     [Fact]
