@@ -161,6 +161,17 @@ public sealed class AccessTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task The_page_has_an_icon()
+    {
+        using var browser = api.Replicas[0].Browser(null);
+        var html = await browser.GetStringAsync("/");
+
+        var icon = await browser.GetAsync(System.Text.RegularExpressions.Regex.Match(html, "favicon\\.\\w+\\.svg").Value);
+        Assert.Equal(HttpStatusCode.OK, icon.StatusCode);
+        Assert.Equal("image/svg+xml", icon.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task The_controller_gets_the_key_of_a_session_that_is_awake()
     {
         var session = await api.NewSessionAsync();
