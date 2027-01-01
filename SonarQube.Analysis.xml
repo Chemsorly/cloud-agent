@@ -19,15 +19,18 @@
        - The login (Login.cs). Tested by LoginTests in CloudAgent.System.Tests with a real login server.
        - The protocol test. It needs a login and is run by hand.
        A file that is only missing tests doesn't belong here. -->
-  <Property Name="sonar.coverage.exclusions">src/CloudAgent.Web/**,**/*.razor,**/*.js,src/CloudAgent.Api/Login.cs,src/CloudAgent.Controller/Program.cs,src/CloudAgent.Controller/Kubernetes/KubernetesCluster.cs,src/CloudAgent.Controller/Kubernetes/ActiveController.cs,src/CloudAgent.AcpProbe/**</Property>
+  <Property Name="sonar.coverage.exclusions">src/CloudAgent.Web/**,**/*.razor,**/*.js,src/CloudAgent.Api/Login.cs,src/CloudAgent.Controller/Program.cs,src/CloudAgent.Controller/Kubernetes/KubernetesCluster.cs,src/CloudAgent.Controller/Kubernetes/NewSecret.cs,src/CloudAgent.Controller/Kubernetes/ActiveController.cs,src/CloudAgent.AcpProbe/**</Property>
 
   <!-- Rules that are off, because they do not fit this code:
        - S3358, a condition in a condition (a ? b : c ? d : e). Used here on purpose for short lists of cases, one case per line.
-       - S2190, a method that never ends. The background loops run until they are cancelled, and the rule takes them for a mistake. -->
-  <Property Name="sonar.issue.ignore.multicriteria">conditions,loops</Property>
+       - S2190, a method that never ends. The background loops run until they are cancelled, and the rule takes them for a mistake.
+       - S6865 in the chart, a service account without a role. Each one is bound to its role in the same file, and the rule doesn't see that. -->
+  <Property Name="sonar.issue.ignore.multicriteria">conditions,loops,accounts</Property>
   <Property Name="sonar.issue.ignore.multicriteria.conditions.ruleKey">csharpsquid:S3358</Property>
   <Property Name="sonar.issue.ignore.multicriteria.conditions.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.loops.ruleKey">csharpsquid:S2190</Property>
   <Property Name="sonar.issue.ignore.multicriteria.loops.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.accounts.ruleKey">kubernetes:S6865</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.accounts.resourceKey">charts/**</Property>
 
 </SonarQubeAnalysisProperties>

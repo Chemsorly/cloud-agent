@@ -130,7 +130,8 @@ public sealed class Cluster
         }
     }
 
-    private async Task<string> RunAsync(params string[] command)
+    /// <summary>On the node. Fails when the command does.</summary>
+    public async Task<string> RunAsync(params string[] command)
     {
         var result = await _k3s.ExecAsync(command);
         return result.ExitCode == 0

@@ -32,7 +32,7 @@ internal static partial class WebApp
     /// <summary>
     /// For all answers. Whatever an agent has written: opened as a page of its own, it can't load or run anything here.
     /// </summary>
-    public static void UseHeaders(this WebApplication app) => app.Use((context, next) =>
+    public static void UseHeaders(this WebApplication app, LoginSettings login) => app.Use((context, next) =>
     {
         var headers = context.Response.Headers;
         headers[Routes.VersionHeader] = Version;
@@ -43,7 +43,11 @@ internal static partial class WebApp
         headers["Cross-Origin-Resource-Policy"] = "same-origin";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
         if (context.Request.Path.StartsWithSegments("/api"))
+        {
             headers.CacheControl = "no-store";
+            if (login.IsLocal)
+                headers[Routes.LocalLoginHeader] = "true";
+        }
         if (context.Request.IsHttps)
             headers.StrictTransportSecurity = "max-age=31536000";
         return next(context);

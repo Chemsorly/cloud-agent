@@ -2,6 +2,13 @@ using CloudAgent.Controller;
 using CloudAgent.Controller.Kubernetes;
 using k8s;
 
+if (args is [NewSecret.Command, var name, .. var keys])
+{
+    var cluster = KubernetesClientConfiguration.InClusterConfig();
+    await NewSecret.CreateAsync(new Kubernetes(cluster), cluster.Namespace, name, keys);
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 var settings = ControllerSettings.From(builder.Configuration);
 

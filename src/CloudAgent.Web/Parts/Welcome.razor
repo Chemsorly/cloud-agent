@@ -1,7 +1,47 @@
+@inject Api Api
 @inject SignIn SignIn
 
 @* Instead of the app, for somebody who isn't signed in. *@
 <PageTitle>Sign in · Cloud Agent</PageTitle>
 <h1>Sign in</h1>
 <p class="muted">@(SignIn.HasEnded ? "Your login has ended. What you typed is kept." : "Agents that go on working when your device is off.")</p>
-<a class="btn primary" href="@SignIn.Address" target="_top">Sign in</a>
+@if (SignIn.IsLocal)
+{
+    <form @onsubmit="SignInAsync">
+        @* There is only this one. Password managers look for it. *@
+        <label class="lab">User name
+            <input class="field" name="username" autocomplete="username" value="admin" readonly /></label>
+        <label class="lab">Password
+            <input class="field" type="password" name="password" autocomplete="current-password" required @bind="_password" /></label>
+        @if (_problem is not null)
+        {
+            <p class="problem" role="alert">@_problem</p>
+        }
+        <button class="btn primary" disabled="@_isBusy">Sign in</button>
+    </form>
+}
+else
+{
+    <a class="btn primary" href="@SignIn.Address" target="_top">Sign in</a>
+}
+
+@code {
+    private string _password = "";
+    private string? _problem;
+    private bool _isBusy;
+
+    private async Task SignInAsync()
+    {
+        (_isBusy, _problem) = (true, null);
+        try
+        {
+            // When it works, the page loads anew.
+            _problem = await Api.SignInAsync(_password);
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The server can't be reached.";
+        }
+        _isBusy = false;
+    }
+}
