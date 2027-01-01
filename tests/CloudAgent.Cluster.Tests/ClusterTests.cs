@@ -128,6 +128,17 @@ public sealed class SecretTests
     }
 }
 
+public sealed class LoginTests
+{
+    [Fact]
+    public async Task The_api_gets_the_logins_of_the_agents()
+    {
+        var cluster = await Cluster.Shared;
+        Assert.Equal("Logins__claude__ claude", await cluster.KubectlAsync("get", "deployment", "cloud-agent-api", "-o",
+            "jsonpath={range .spec.template.spec.containers[0].envFrom[*]}{.prefix} {.secretRef.name}{end}"));
+    }
+}
+
 public sealed class TroubleTests
 {
     [Fact]

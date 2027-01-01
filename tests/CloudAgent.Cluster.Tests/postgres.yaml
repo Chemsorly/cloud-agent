@@ -3,6 +3,11 @@ kind: Secret
 metadata: { name: database }
 stringData: { username: postgres, password: only-for-this-test }
 ---
+apiVersion: v1
+kind: Secret
+metadata: { name: claude }
+stringData: { CLAUDE_CODE_OAUTH_TOKEN: login-of-the-installation }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: postgres }
