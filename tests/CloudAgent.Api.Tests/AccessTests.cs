@@ -162,14 +162,18 @@ public sealed class AccessTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task The_page_has_an_icon()
+    public async Task The_icon_has_a_fixed_address_and_other_sites_may_show_it()
     {
         using var browser = api.Replicas[0].Browser(null);
-        var html = await browser.GetStringAsync("/");
+        var icon = await browser.GetAsync("/favicon.svg");
 
-        var icon = await browser.GetAsync(System.Text.RegularExpressions.Regex.Match(html, "favicon\\.\\w+\\.svg").Value);
         Assert.Equal(HttpStatusCode.OK, icon.StatusCode);
         Assert.Equal("image/svg+xml", icon.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("cross-origin", Assert.Single(icon.Headers.GetValues("Cross-Origin-Resource-Policy")));
+
+        var page = await browser.GetAsync("/");
+        Assert.Contains("href=\"favicon.svg\"", await page.Content.ReadAsStringAsync());
+        Assert.Equal("same-origin", Assert.Single(page.Headers.GetValues("Cross-Origin-Resource-Policy")));
     }
 
     [Fact]

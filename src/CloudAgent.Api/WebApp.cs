@@ -14,6 +14,9 @@ internal static partial class WebApp
     private static readonly string Version =
         typeof(WebApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
+    /// <summary>Keeps its name, so that other sites, such as a start page with links to all apps, can show it.</summary>
+    private const string Icon = "favicon.svg";
+
     /// <summary>The address the browser sees, for the way back from the login.</summary>
     public static void UsePublicAddress(this WebApplication app, ApiSettings settings)
     {
@@ -40,7 +43,7 @@ internal static partial class WebApp
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
-        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        headers["Cross-Origin-Resource-Policy"] = context.Request.Path == $"/{Icon}" ? "cross-origin" : "same-origin";
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
         if (context.Request.Path.StartsWithSegments("/api"))
         {
@@ -54,8 +57,8 @@ internal static partial class WebApp
     });
 
     /// <summary>
-    /// Files have a hash of their content in their name and may be kept forever. Only the page itself is asked for every time, so
-    /// a new version arrives with the next reload.
+    /// Files have a hash of their content in their name and may be kept forever. Only the page itself and the icon are asked for
+    /// every time, so a new version arrives with the next reload.
     /// </summary>
     public static void MapWebApp(this WebApplication app)
     {
@@ -77,7 +80,7 @@ internal static partial class WebApp
         var names = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Select(e => e.Metadata.GetMetadata<StaticAssetDescriptor>()).OfType<StaticAssetDescriptor>()
             .Select(file => (file.Route, Name: file.Properties.FirstOrDefault(p => p.Name == "label")?.Value))
-            .Where(file => file.Name is not null)
+            .Where(file => file.Name is not (null or Icon))
             .DistinctBy(file => file.Name)
             .ToDictionary(file => file.Name!, file => file.Route);
 
