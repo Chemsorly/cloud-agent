@@ -19,7 +19,7 @@ public static class SessionWords
     {
         SessionState.WaitingForYou or SessionState.CantStart => SessionGroup.NeedsYou,
         SessionState.Working or SessionState.Starting => SessionGroup.Working,
-        _ => session.IsNew(shown) ? SessionGroup.NeedsYou : SessionGroup.Earlier
+        _ => session.HasQuestion == true || session.IsNew(shown) ? SessionGroup.NeedsYou : SessionGroup.Earlier
     };
 
     /// <summary>The class of the light.</summary>
@@ -47,7 +47,7 @@ public static class SessionWords
     public static string? Line(this SessionInfo session) => session switch
     {
         { State: SessionState.CantStart } => ProblemTitle(session),
-        { State: SessionState.Working or SessionState.WaitingForYou } => session.LastLine,
+        { State: SessionState.Working or SessionState.WaitingForYou } or { HasQuestion: true } => session.LastLine,
         { LastEnd: TurnEnd.Interrupted } => "Interrupted",
         { LastEnd: TurnEnd.OutOfMemory } => "Interrupted: out of memory",
         { LastEnd: TurnEnd.LimitReached } => "The limit is used up",
@@ -141,6 +141,7 @@ public static class SessionWords
         { State: SessionState.Working, WorkingSince: { } since } when now - since >= TimeSpan.FromSeconds(1) => $"for {Words.Of(now - since)}",
         { State: SessionState.Ready, AwakeUntil: { } until } =>
             until - now < TimeSpan.FromMinutes(1) ? "· sleeps soon" : $"· sleeps in {(int)(until - now).TotalMinutes} min",
+        { State: SessionState.Asleep, HasQuestion: true } => "· your answer wakes it up",
         { State: SessionState.Asleep } => "· a message wakes it up",
         _ => null
     };

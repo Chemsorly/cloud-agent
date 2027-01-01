@@ -56,9 +56,10 @@ public sealed class StatusTests(ApiFixture api)
                 deleted ? DateTimeOffset.UtcNow : null
             ], CancellationToken.None);
 
-        // Asleep, whatever is left over from before.
+        // Asleep, whatever is left over from before. A question still waits for its answer.
         await AddAsync(awake: false);
-        await AddAsync(awake: false, PodState.CantStart, asking: true);
+        await AddAsync(awake: false, PodState.CantStart);
+        await AddAsync(awake: false, asking: true);
         // Only awake.
         await AddAsync(awake: true, PodState.Ready, runner: true);
         // Working: starting, also with a question from before, or in a turn.
@@ -80,7 +81,7 @@ public sealed class StatusTests(ApiFixture api)
 
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.True(answer.Headers.CacheControl!.NoStore);
-        Assert.Equal("""{"working":5,"needsYou":4,"awake":10,"asleep":2}""", await answer.Content.ReadAsStringAsync());
+        Assert.Equal("""{"working":5,"needsYou":5,"awake":10,"asleep":3}""", await answer.Content.ReadAsStringAsync());
     }
 
     [Fact]

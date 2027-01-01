@@ -20,7 +20,7 @@
     </div>
 }
 @Show(Of.Parts)
-@if (Of.End is { Data: TurnEnded end })
+@if (Of.End is { Data: TurnEnded end } && !Of.HasOnlyWaited)
 {
     @Line(Of.End.Seq, end.Reason != TurnEnd.Done)
     <TurnEndNote Of="end" Actions="EndActions?.Invoke(end)" />

@@ -1,5 +1,7 @@
 using CloudAgent.Contracts;
 using CloudAgent.TestHost;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
 
 namespace CloudAgent.System.Tests;
 
@@ -39,6 +41,16 @@ public sealed class SleepTests(Sleepy fixture) : IClassFixture<Sleepy>
 
         var asked = (await session.LogAsync()).Select(e => e.Read()).OfType<Question>().Single();
         var field = asked.Fields.Single();
+
+        // On the screen it still is a question, not an accident.
+        var page = await (await Shared.Browsers).OpenAsync(_system.Address, session.User);
+        var group = page.Locator("section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Needs you" }) });
+        await group.GetByText(asked.Text).ClickAsync();
+        await Expect(page.Locator(".askcard")).ToBeVisibleAsync();
+        await Expect(group.GetByText(asked.Text)).ToBeVisibleAsync();
+        await Expect(page.GetByText("your answer wakes it up")).ToBeVisibleAsync();
+        await Expect(page.GetByText("Interrupted")).ToHaveCountAsync(0);
+
         await session.BrowserAsync(HttpMethod.Post, Routes.For(Routes.Answers, session.Id),
             new Answer(asked.Id, [new FieldAnswer(field.Id, [field.Choices[1].Value])]));
 

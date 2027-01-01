@@ -21,11 +21,12 @@ internal static class Status
                 """
                 select count(*) filter (where awake and not needs_you and (runner_start is null or open_turn is not null))::int
                            as working,
-                       count(*) filter (where awake and needs_you)::int as needs_you,
+                       count(*) filter (where needs_you)::int as needs_you,
                        count(*) filter (where awake)::int as awake,
                        count(*) filter (where not awake)::int as asleep
                 from (select awake, runner_start, open_turn,
-                             pod_state = 'CantStart' or (runner_start is not null and cardinality(open_askings) > 0) as needs_you
+                             case when awake then pod_state = 'CantStart' or (runner_start is not null and cardinality(open_askings) > 0)
+                                  else cardinality(open_askings) > 0 end as needs_you
                       from sessions where deleted_at is null) as counted
                 """, [], row => new StatusSummary(
                     row.Get<int>("working"), row.Get<int>("needs_you"), row.Get<int>("awake"), row.Get<int>("asleep")), ct);

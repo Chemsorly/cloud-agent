@@ -107,8 +107,8 @@ The answer is like `{"working":1,"needsYou":0,"awake":2,"asleep":5}`:
 | Number | Meaning |
 |---|---|
 | `working` | Awake, and starting or in a turn. Not those in `needsYou` |
-| `needsYou` | Awake, and waiting for an answer or unable to start. Unlike "Needs you" in the app, results nobody has read don't count |
-| `awake` | All that are awake, whatever they are doing, also those that can't start. `working` and `needsYou` are parts of it |
+| `needsYou` | Waiting for an answer, also when the session has fallen asleep over it, or unable to start. Unlike "Needs you" in the app, results nobody has read don't count |
+| `awake` | All that are awake, whatever they are doing, also those that can't start. `working` is a part of it |
 | `asleep` | All that are not awake. `awake` and `asleep` together are all sessions |
 
 For [Homepage](https://gethomepage.dev), the widget of a service. Homepage gets the key from its variable `HOMEPAGE_VAR_CLOUD_AGENT_STATUS_KEY`:
