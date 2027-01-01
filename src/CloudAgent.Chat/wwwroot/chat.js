@@ -100,6 +100,8 @@ export function attach(form, listener) {
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', left);
     document.addEventListener('drop', dropped);
+    // Somebody was faster than this script.
+    if (input.files.length) picked();
     return {
         stop() {
             document.removeEventListener('dragover', over);

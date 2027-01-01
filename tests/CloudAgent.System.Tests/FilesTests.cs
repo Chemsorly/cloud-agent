@@ -71,7 +71,14 @@ public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
     public async Task A_file_for_a_sleeping_session_wakes_it_up_and_the_agent_sees_it()
     {
         var (session, workspace) = await AsleepAsync();
-        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var page = await OpenAsync(session.User);
+        // The file is picked before the script is there.
+        await page.RouteAsync("**/chat*.js", async route =>
+        {
+            await Task.Delay(1000);
+            await route.ContinueAsync();
+        });
+        await page.GotoAsync($"{_system.Address}/s/{session.Id}");
         await Expect(page.GetByText("Asleep")).ToBeVisibleAsync();
         await page.GetByLabel("Attach files").SetInputFilesAsync(new FilePayload { Name = "notes.txt", MimeType = "text/plain", Buffer = "one"u8.ToArray() });
         // Without a word.
