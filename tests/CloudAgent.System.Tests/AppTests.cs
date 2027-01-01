@@ -275,6 +275,17 @@ public sealed class ClusterNoteTests(Complete fixture) : PageTests, IClassFixtur
         await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("It asks for 1 GB memory and 0.25 CPUs");
         _system.Cluster.IsFull = false;
 
+        var silent = await _system.NewSessionAsync("count 1000 50");
+        await _system.UntilWrittenAsync(silent, "0 1 ");
+        _system.Cluster.IsSilent = true;
+        page = await OpenPageAsync($"{_system.Address}/s/{silent.Id}", silent.User);
+        await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("No answer");
+        await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("The machine of this session doesn't answer");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf("app-no-answer") });
+        _system.Cluster.IsSilent = false;
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Working");
+        await Expect(page.GetByRole(AriaRole.Note)).ToHaveCountAsync(0);
+
         foreach (var (outOfMemory, title) in new[] { (false, "Interrupted"), (true, "Interrupted: out of memory") })
         {
             var session = await _system.NewSessionAsync("count 1000 50");

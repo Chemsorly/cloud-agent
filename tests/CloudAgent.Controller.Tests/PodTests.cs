@@ -71,6 +71,7 @@ public sealed class PodTests
     [InlineData("""{"containerStatuses":[{"name":"session","ready":false,"state":{"waiting":{"reason":"CreateContainerConfigError","message":"m"}}}]}""", PodState.CantStart, PodProblem.Other)]
     [InlineData("""{"podIP":"192.0.2.3","containerStatuses":[{"name":"session","ready":true,"state":{"running":{}}}]}""", PodState.Ready, null)]
     [InlineData("""{"phase":"Failed","reason":"Evicted"}""", PodState.Stopping, null)]
+    [InlineData("""{"podIP":"192.0.2.3","conditions":[{"type":"Ready","status":"False","lastTransitionTime":"2027-01-01T11:59:55Z"}],"containerStatuses":[{"name":"session","ready":true,"state":{"running":{}}}]}""", PodState.Ready, null)]
     public void States_are_understood(string status, PodState state, PodProblem? problem)
     {
         var pod = Pod(Small);
@@ -90,6 +91,20 @@ public sealed class PodTests
              "lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled","finishedAt":"2027-01-01T11:00:00Z"}}}]}
             """);
         Assert.Equal(Now.AddHours(-1), PodReading.OutOfMemoryAt(pod));
+    }
+
+    [Fact]
+    public void A_pod_without_its_node_still_looks_as_if_it_runs()
+    {
+        var pod = Pod(Small);
+        pod.Status = KubernetesJson.Deserialize<V1PodStatus>("""
+            {"podIP":"192.0.2.3","conditions":[{"type":"Ready","status":"False","lastTransitionTime":"2027-01-01T11:59:00Z"}],
+             "containerStatuses":[{"name":"session","ready":true,"state":{"running":{}}}]}
+            """);
+        Assert.Equal((PodState.CantStart, PodProblem.Node, null), PodReading.StateOf(pod, Now));
+        // Also while Kubernetes waits in vain for its end.
+        pod.Metadata.DeletionTimestamp = Now.UtcDateTime;
+        Assert.Equal((PodState.CantStart, PodProblem.Node, null), PodReading.StateOf(pod, Now));
     }
 
     [Fact]

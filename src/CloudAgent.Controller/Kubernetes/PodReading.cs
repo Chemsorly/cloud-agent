@@ -19,6 +19,8 @@ internal static class PodReading
 
     public static (PodState State, PodProblem? Problem, string? Detail) StateOf(V1Pod pod, DateTimeOffset now)
     {
+        if (HasLostItsNode(pod, now))
+            return (PodState.CantStart, PodProblem.Node, null);
         if (pod.Metadata.DeletionTimestamp is not null || HasEnded(pod))
             return (PodState.Stopping, null, null);
 
@@ -39,6 +41,14 @@ internal static class PodReading
             _ => (PodState.Starting, null, null)
         };
     }
+
+    /// <summary>
+    /// Nobody can say any more how the container is, so it keeps its last state. Only the pod as a whole isn't ready. After about five
+    /// minutes Kubernetes gives it up, and the session gets a new one.
+    /// </summary>
+    private static bool HasLostItsNode(V1Pod pod, DateTimeOffset now) =>
+        ContainerOf(pod) is { Ready: true } && pod.Status.Conditions?.FirstOrDefault(c => c.Type == "Ready") is { Status: "False" } ready
+        && now - ready.LastTransitionTime > Patience;
 
     /// <summary>For example thrown out by a node that ran short. It never starts again by itself.</summary>
     public static bool HasEnded(V1Pod pod) => pod.Status?.Phase is "Failed" or "Succeeded";

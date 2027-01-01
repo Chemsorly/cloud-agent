@@ -36,7 +36,7 @@ public static class SessionWords
     {
         SessionState.Asleep => "Asleep",
         SessionState.Starting => "Starting",
-        SessionState.CantStart => "Can't start",
+        SessionState.CantStart => session.Problem == PodProblem.Node ? "No answer" : "Can't start",
         SessionState.Ready => "Awake",
         SessionState.Working => "Working",
         SessionState.WaitingForYou => "Waiting for you",
@@ -61,14 +61,19 @@ public static class SessionWords
         PodProblem.NoRoom => "No machine has room for this session",
         PodProblem.Image => "The agent's image can't be loaded",
         PodProblem.Drive => "The drive of this session can't be used",
+        PodProblem.Node => "The machine of this session doesn't answer",
         _ => "This session can't start"
     };
 
-    public static string? ProblemText(this SessionInfo session) => session.Problem == PodProblem.NoRoom
-        ? $"It asks for {Memory(session.Machine.MemoryRequestMi)} memory and {session.Machine.CpuRequest.ToString("0.##", English)} CPUs"
-          + (session.Machine.Architecture is { } processor ? $" on {ProcessorName(processor)}" : "")
-          + ". Your message is safe and runs as soon as there is room."
-        : session.ProblemDetail;
+    public static string? ProblemText(this SessionInfo session) => session.Problem switch
+    {
+        PodProblem.NoRoom => $"It asks for {Memory(session.Machine.MemoryRequestMi)} memory and {session.Machine.CpuRequest.ToString("0.##", English)} CPUs"
+            + (session.Machine.Architecture is { } processor ? $" on {ProcessorName(processor)}" : "")
+            + ". Your message is safe and runs as soon as there is room.",
+        PodProblem.Node => "It may only be restarting. If it stays away, the session gets another one after some minutes, and goes on from "
+            + "what is on its drive.",
+        _ => session.ProblemDetail
+    };
 
     /// <summary>For example "up to 2 CPUs and 4 GB memory, 5 GB drive, any processor".</summary>
     public static string Describe(Machine machine) =>

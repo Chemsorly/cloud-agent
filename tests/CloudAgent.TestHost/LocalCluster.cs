@@ -18,6 +18,9 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
     /// <summary>No node has room for more pods.</summary>
     public bool IsFull { get; set; }
 
+    /// <summary>The nodes don't answer. What runs there goes on, but nobody knows.</summary>
+    public bool IsSilent { get; set; }
+
     /// <summary>A newer image is there than the one the running pods have.</summary>
     public bool HasNewImage { get; set; }
 
@@ -36,9 +39,11 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
         {
             var pod = _pods.GetValueOrDefault(id);
             var state = pod is null ? PodState.None : await pod.StateAsync();
+            var isLost = IsSilent && state == PodState.Ready;
+            state = isLost ? PodState.CantStart : state;
             sessions.Add(new ClusterSession(
                 new SeenSession(id, state, _drives.ContainsKey(id), pod?.Address, pod is null ? null : HasNewImage,
-                    state == PodState.CantStart ? PodProblem.NoRoom : null, null, pod?.OutOfMemoryAt), pod?.Machine));
+                    isLost ? PodProblem.Node : state == PodState.CantStart ? PodProblem.NoRoom : null, null, pod?.OutOfMemoryAt), pod?.Machine));
         }
         return sessions;
     }

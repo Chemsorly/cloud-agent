@@ -24,12 +24,12 @@ public sealed class ReconcilerTests : HttpMessageHandler, ICluster
         _reconciler = new Reconciler(this, new ApiClient(http), Limit, NullLogger<Reconciler>.Instance);
     }
 
-    private async Task<IReadOnlyList<string>> RunAsync(WantedState? wanted, PodState? pod, Machine? machine = null)
+    private async Task<IReadOnlyList<string>> RunAsync(WantedState? wanted, PodState? pod, Machine? machine = null, PodProblem? problem = null)
     {
         _calls.Clear();
         _there.Clear();
         if (pod is { } state)
-            _there.Add(new ClusterSession(new SeenSession(_session, state, HasDrive: true), Small));
+            _there.Add(new ClusterSession(new SeenSession(_session, state, HasDrive: true, Problem: problem), Small));
         _wanted = wanted is { } want ? new WantedSession(_session, want, "claude", machine ?? Small, "key") : null;
         await _reconciler.RunOnceAsync(default);
         return _calls;
@@ -63,6 +63,8 @@ public sealed class ReconcilerTests : HttpMessageHandler, ICluster
     {
         Assert.Equal(["delete pod"], await RunAsync(WantedState.Awake, PodState.CantStart, Small with { MemoryRequestMi = 512 }));
         Assert.Empty(await RunAsync(WantedState.Awake, PodState.Ready, Small with { MemoryRequestMi = 512 }));
+        // Its node may come back. The processor is known after the first start, so a difference is normal.
+        Assert.Empty(await RunAsync(WantedState.Awake, PodState.CantStart, Small with { Architecture = "amd64" }, PodProblem.Node));
     }
 
     [Fact]

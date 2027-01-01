@@ -67,7 +67,9 @@ public sealed class Reconciler(ICluster cluster, ApiClient api, Machine limit, I
                 break;
 
             // It waits for room, and in the meantime got other values that may fit.
-            case WantedState.Awake when pod == PodState.CantStart && there?.Machine is { } machine && machine != wanted.Machine:
+            // Not when its node is silent: that may come back, and the work goes on.
+            case WantedState.Awake when pod == PodState.CantStart && there is { Machine: { } machine, Seen.Problem: not PodProblem.Node }
+                                        && machine != wanted.Machine:
             case WantedState.Asleep or WantedState.Deleted when pod is not (PodState.None or PodState.Stopping):
                 logger.LogInformation("The pod of session {Session} is deleted", wanted.SessionId);
                 await cluster.DeletePodAsync(wanted.SessionId, ct);
