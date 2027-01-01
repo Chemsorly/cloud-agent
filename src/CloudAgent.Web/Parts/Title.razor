@@ -1,0 +1,24 @@
+@inject SessionListFeed Feed
+@implements IDisposable
+
+<PageTitle>@Text</PageTitle>
+
+@code {
+    [Parameter, EditorRequired] public required string Of { get; set; }
+
+    /// <summary>The session on the screen.</summary>
+    [Parameter] public Guid? Shown { get; set; }
+
+    private string Text
+    {
+        get
+        {
+            var count = Feed.Sessions?.Count(s => s.Group(Shown) == SessionGroup.NeedsYou) ?? 0;
+            return count > 0 ? $"({count}) {Of}" : Of;
+        }
+    }
+
+    protected override void OnInitialized() => Feed.Changed += StateHasChanged;
+
+    public void Dispose() => Feed.Changed -= StateHasChanged;
+}

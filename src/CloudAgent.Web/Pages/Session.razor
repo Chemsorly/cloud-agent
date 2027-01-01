@@ -9,7 +9,7 @@
 
 @if (_feed is { IsGone: true })
 {
-    <PageTitle>Nothing here</PageTitle>
+    <Title Of="Nothing here" Shown="@Id" />
     <Header Title="There is no such session" />
 }
 else if (_feed.Session is not { } session)
@@ -20,7 +20,7 @@ else if (_feed.Session is not { } session)
 }
 else
 {
-    <PageTitle>@(session.Name ?? "New session")</PageTitle>
+    <Title Of="@(session.Name ?? "New session")" Shown="@Id" />
     <div class="both @(Files is null ? null : File is null ? "with-list" : "with-file")">
     <div class="talk">
     <Header Title="@(session.Name ?? "New session")">
