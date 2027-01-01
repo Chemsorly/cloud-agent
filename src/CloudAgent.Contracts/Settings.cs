@@ -60,7 +60,7 @@ public sealed partial record UserSettings(string Instructions, IReadOnlyList<Mcp
 /// <param name="Target">The command with its arguments for <see cref="McpTransport.Stdio"/>, otherwise the address.</param>
 /// <param name="Values">Environment variables of the command, or headers for the address.</param>
 /// <param name="Id">Made by the browser. Sessions remember it, so the name can change.</param>
-/// <param name="Instructions">Markdown, read by the agents of the sessions that have this server.</param>
+/// <param name="Instructions">What the agent should know about it, as Markdown. Added to the system prompt of the sessions that have this server.</param>
 public sealed record McpServer(
     string Name, McpTransport Transport, string Target, IReadOnlyList<Variable>? Values = null, Guid? Id = null, string? Instructions = null);
 

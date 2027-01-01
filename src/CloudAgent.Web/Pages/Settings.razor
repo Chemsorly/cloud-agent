@@ -82,37 +82,23 @@
 }
 @if (_server is { } draft)
 {
-    var isCommand = draft.Transport == McpTransport.Stdio;
+    var isCommand = draft.Kind.Transport == McpTransport.Stdio;
     <Dialog Title="@(draft.Before is null ? "Add server" : $"Change {draft.Before.Name}")" OnSave="StoreServerAsync" OnClose="Close"
             CanSave="draft is { Name.Length: > 0, Target.Length: > 0 }">
-        @if (draft.Before is null)
-        {
-            <label class="lab">Template
-                <select class="field" value="@draft.Template?.Title" @onchange="e => _server = new ServerEdit(null, McpTemplate.All.FirstOrDefault(t => t.Title == (string?)e.Value))">
-                    <option value="">None</option>
-                    @foreach (var template in McpTemplate.All)
-                    {
-                        <option value="@template.Title">@template.Title</option>
-                    }
-                </select></label>
-            @if (draft.Template is { Hint: var hint })
-            {
-                <p class="muted">@hint</p>
-            }
-        }
         <label class="lab">Name
             <input class="field" placeholder="github" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="draft.Name" @bind:event="oninput" /></label>
         <label class="lab">Kind
-            <select class="field" @bind="draft.Transport">
-                <option value="@McpTransport.Http">Address (HTTP)</option>
-                <option value="@McpTransport.Sse">Address (SSE, older servers)</option>
-                <option value="@McpTransport.Stdio">Command in the session</option>
+            <select class="field" value="@draft.Kind.Title" @onchange="e => draft.Kind = McpKind.All.First(k => k.Title == (string?)e.Value)">
+                @foreach (var kind in McpKind.All)
+                {
+                    <option value="@kind.Title">@kind.Title</option>
+                }
             </select></label>
-        <label class="lab">@(isCommand ? "Command" : "Address")
-            <input class="field" placeholder="@(isCommand ? "npx -y @upstash/context7-mcp" : "https://example.com/mcp")" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="draft.Target" @bind:event="oninput" /></label>
+        <label class="lab">@draft.Kind.Label
+            <input class="field" placeholder="@draft.Kind.Example" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="draft.Target" @bind:event="oninput" /></label>
         <fieldset class="lab">
-            <legend>@(isCommand ? "Variables of this command" : "Headers, for example Authorization")</legend>
-            <p class="muted">Tokens belong here, not into the @(isCommand ? "command" : "address"). A secret is stored encrypted and not shown again.</p>
+            <legend>@(isCommand ? "Variables of this server" : "Headers, for example Authorization")</legend>
+            <p class="muted">Tokens belong here, not into the field above. A secret is stored encrypted and not shown again.</p>
             @foreach (var value in draft.Values)
             {
                 <div class="value" @key="value">
@@ -123,7 +109,7 @@
                         <label><input type="checkbox" @bind="value.IsSecret" />Secret</label>
                         @if (value.IsSecret)
                         {
-                            <label>Also as variable<input class="field" placeholder="None" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="value.PassedAs" @bind:event="oninput" /></label>
+                            <label>Also for the agent as<input class="field" placeholder="None" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="value.PassedAs" @bind:event="oninput" /></label>
                         }
                     </div>
                 </div>
@@ -131,7 +117,7 @@
             <div><button type="button" class="btn" @onclick="() => draft.Values.Add(new ValueEdit())"><Icon Name="plus" />@(isCommand ? "Add variable" : "Add header")</button></div>
         </fieldset>
         <label class="lab">What the agent should know about it
-            <textarea class="field" rows="4" @bind="draft.Instructions" @bind:event="oninput"></textarea></label>
+            <textarea class="field" rows="4" placeholder="What it is for, and what to be careful with. It is added to the system prompt." @bind="draft.Instructions" @bind:event="oninput"></textarea></label>
         @if (_dialogProblem is not null)
         {
             <p class="problem" role="alert">@_dialogProblem</p>
@@ -229,34 +215,34 @@
         private readonly Guid _id;
 
         /// <param name="before">Null for a new server.</param>
-        public ServerEdit(McpServer? before, McpTemplate? template = null)
+        public ServerEdit(McpServer? before)
         {
-            (Before, Template, _id) = (before, template, before?.Id ?? Guid.NewGuid());
-            if ((before ?? template?.Server) is not { } start)
+            (Before, _id) = (before, before?.Id ?? Guid.NewGuid());
+            if (before is null)
                 return;
-            (Name, Transport, Target, Instructions) = (start.Name, start.Transport, start.Target, start.Instructions ?? "");
-            Values.AddRange((start.Values ?? []).Select(v => new ValueEdit
+            (Name, Kind, Instructions) = (before.Name, McpKind.Of(before), before.Instructions ?? "");
+            Target = Kind.Shorten(before.Target);
+            Values.AddRange((before.Values ?? []).Select(v => new ValueEdit
             {
-                Name = v.Name, Value = v.Value ?? "", IsStored = before is not null, IsSecret = v.IsPlain != true, PassedAs = v.PassedAs ?? ""
+                Name = v.Name, Value = v.Value ?? "", IsStored = true, IsSecret = v.IsPlain != true, PassedAs = v.PassedAs ?? ""
             }));
         }
 
         public McpServer? Before { get; }
-        public McpTemplate? Template { get; }
         public string Name { get; set; } = "";
-        public McpTransport Transport { get; set; } = McpTransport.Http;
+        public McpKind Kind { get; set; } = McpKind.All[0];
         public string Target { get; set; } = "";
         public string Instructions { get; set; } = "";
         public List<ValueEdit> Values { get; } = [];
 
-        public McpServer ToServer() => new(Name.Trim(), Transport, Target.Trim(), [.. Values.Select(ToVariable)], _id,
+        public McpServer ToServer() => new(Name.Trim(), Kind.Transport, Kind.Complete(Target), [.. Values.Select(ToVariable)], _id,
             string.IsNullOrWhiteSpace(Instructions) ? null : Instructions.Trim());
 
         private Variable ToVariable(ValueEdit edit)
         {
             var (name, value) = (edit.Name.Trim(), edit.Value.Trim());
             // This header always begins with the kind of the login, and people usually paste only the token.
-            if (Transport != McpTransport.Stdio && name.Equals("Authorization", StringComparison.OrdinalIgnoreCase) && value.Length > 0 && !value.Contains(' '))
+            if (Kind.Transport != McpTransport.Stdio && name.Equals("Authorization", StringComparison.OrdinalIgnoreCase) && value.Length > 0 && !value.Contains(' '))
                 value = $"Bearer {value}";
             return new Variable(name, value.Length > 0 ? value : null, IsPlain: edit.IsSecret ? null : true,
                 PassedAs: !edit.IsSecret || string.IsNullOrWhiteSpace(edit.PassedAs) ? null : edit.PassedAs.Trim());

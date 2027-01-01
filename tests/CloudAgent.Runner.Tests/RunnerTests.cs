@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using CloudAgent.Contracts;
 using static CloudAgent.Runner.Tests.RunnerProcess;
 
@@ -290,7 +291,23 @@ public sealed class SettingsTests
         Assert.DoesNotContain(Header[7..], text);
         Assert.EndsWith(" [hidden]", text);
         Assert.Contains("repos,issues", text);
-        Assert.Contains("## MCP server `github`\n\nAsk before you push.\n",
-            File.ReadAllText(Path.Combine(runner.Drive, "home/.claude/rules/cloud-agent-machine.md")));
+    }
+
+    [Fact]
+    public async Task What_the_agent_should_know_about_its_servers_is_in_its_system_prompt_also_after_a_restart()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Settings = new UserSettings("",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp", Instructions: "Ask before you push.\n"),
+            new McpServer("files", McpTransport.Stdio, "npx -y files"),
+            new McpServer("grafana", McpTransport.Stdio, "uvx grafana", Instructions: "Only for reading.")
+        ], []));
+        runner.Prompt("system");
+        runner.Prompt("crash");
+        runner.Prompt("system");
+
+        var texts = (await runner.TurnsAsync(3)).OfType<AgentText>().Select(t => JsonNode.Parse(t.Text)!["systemPrompt"]!["append"]!.GetValue<string>());
+        const string expected = "# MCP server `github`\n\nAsk before you push.\n\n# MCP server `grafana`\n\nOnly for reading.";
+        Assert.Equal([expected, expected], texts);
     }
 }

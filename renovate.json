@@ -20,13 +20,6 @@
       "managerFilePatterns": ["/^tests/.+\\.(cs|yaml)$/"],
       "matchStrings": ["[\" ](?<depName>postgres|rancher/k3s|alpine/helm|quay\\.io/keycloak/keycloak):(?<currentValue>[^\"\\s]+)"],
       "datasourceTemplate": "docker"
-    },
-    {
-      "description": "MCP servers in the templates of the settings page",
-      "customType": "regex",
-      "managerFilePatterns": ["/^src/CloudAgent\\.Web/McpTemplate\\.cs$/"],
-      "matchStrings": ["uvx (?<depName>[a-z0-9-]+)@(?<currentValue>[0-9.]+)"],
-      "datasourceTemplate": "pypi"
     }
   ],
   "packageRules": [

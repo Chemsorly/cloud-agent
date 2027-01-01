@@ -38,8 +38,6 @@ internal static class EnvironmentText
                 + "Use them by name and never print their values.");
         if (settings.Servers.Count > 0)
             lines.Add($"- MCP servers: {Names(settings.Servers.Select(s => s.Name))}");
-        foreach (var server in settings.Servers.Where(s => !string.IsNullOrWhiteSpace(s.Instructions)))
-            lines.AddRange(["", $"## MCP server `{server.Name}`", "", server.Instructions!.Trim()]);
         return string.Join('\n', lines) + "\n";
     }
 

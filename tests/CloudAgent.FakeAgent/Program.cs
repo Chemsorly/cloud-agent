@@ -13,6 +13,7 @@ var nextId = 0;
 var model = "small";
 var effort = "low";
 var servers = "";
+string? meta = null;
 var version = args.Contains("--v2") ? 2 : 1;
 
 Console.Error.WriteLine("fake agent started");
@@ -59,9 +60,11 @@ async Task HandleAsync(JsonNode message)
             break;
         case "session/new":
             servers = p["mcpServers"]!.ToJsonString();
+            meta = p["_meta"]?.ToJsonString();
             Reply(message, $$"""{"sessionId":"s1","configOptions":{{Options()}}}""");
             break;
         case "session/load":
+            meta = p["_meta"]?.ToJsonString();
             if ((string)p["sessionId"]! != "s1")
             {
                 Fail(message, -32002, "Session not found");
@@ -165,6 +168,10 @@ async Task PromptAsync(JsonNode message, string what)
         case "setup":
             // Backwards, because the runner hides values it knows.
             Say(string.Concat($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}".Reverse()));
+            break;
+        case "system":
+            // What belongs to the system prompt.
+            Say(meta ?? "nothing");
             break;
         case "parts":
             // What came with the prompt besides its text.

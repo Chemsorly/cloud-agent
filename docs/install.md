@@ -88,6 +88,25 @@ Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yam
 **Private networks.** Sessions reach the internet, but no private addresses. If something in your network has a public address, add it to
 `sessions.network.blockedRanges`.
 
+**Shared MCP servers.** Everybody can add servers on the settings page: packages that run inside the session, or an address. A server that you run in
+the cluster for all sessions is not part of this chart, and sessions can't reach it until you allow that, for example for a namespace `mcp`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: sessions-to-mcp, namespace: cloud-agent }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: cloud-agent-session } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: mcp } } }]
+      # Of the pod, not of the service.
+      ports: [{ port: 8000 }]
+```
+
+Its kind on the settings page is then HTTP, with an address like `http://grafana-mcp.mcp:8000/mcp`. Every session can reach it, also one that
+didn't choose it. So it needs a login of its own, or only rights that every agent may have.
+
 **Sudo** is off. With `sessions.root.allowed` a session can become root in its container. It then runs in a user namespace, which needs
 Kubernetes 1.36 and Linux 6.3 on the node, and a storage driver that can do it.
 

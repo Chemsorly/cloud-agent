@@ -35,6 +35,7 @@ public sealed class SettingsTests(WithoutRunners fixture) : PageTests, IClassFix
 
         await page.GetByText("Add server").ClickAsync();
         await dialog.GetByLabel("Name", new() { Exact = true }).FillAsync("github");
+        await dialog.GetByLabel("Kind").SelectOptionAsync("HTTP");
         await dialog.GetByRole(AriaRole.Textbox, new() { Name = "Address" }).FillAsync("https://example.com/mcp");
         await dialog.GetByText("Add header").ClickAsync();
         await dialog.GetByLabel("Name of the value").FillAsync("Authorization");
@@ -65,39 +66,57 @@ public sealed class SettingsTests(WithoutRunners fixture) : PageTests, IClassFix
     }
 
     [Theory, InlineData(false), InlineData(true)]
-    public async Task A_server_from_a_template_is_chosen_for_a_session(bool phone)
+    public async Task Servers_of_every_kind_are_chosen_for_a_session(bool phone)
     {
         var old = await _system.NewSessionAsync();
         var page = await OpenPageAsync($"{_system.Address}/settings", old.User, phone: phone);
         var dialog = page.GetByRole(AriaRole.Dialog);
+        var name = dialog.GetByLabel("Name", new() { Exact = true });
+        var values = dialog.GetByLabel("Value", new() { Exact = true });
 
-        // Only the token is missing, and it is pasted as it comes.
+        // A token is pasted as it comes.
         await page.GetByText("Add server").ClickAsync();
-        await dialog.GetByLabel("Template").SelectOptionAsync("GitHub");
-        await Expect(dialog.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("github");
-        await Expect(dialog.GetByLabel("Also as variable").First).ToHaveValueAsync("GH_TOKEN");
+        await name.FillAsync("github");
+        await dialog.GetByLabel("Kind").SelectOptionAsync("HTTP");
+        await dialog.GetByRole(AriaRole.Textbox, new() { Name = "Address" }).FillAsync("https://example.com/mcp");
+        await dialog.GetByText("Add header").ClickAsync();
+        await dialog.GetByLabel("Name of the value").FillAsync("Authorization");
         await dialog.GetByText("Save").ClickAsync();
         await Expect(dialog.GetByRole(AriaRole.Alert)).ToHaveTextAsync("The value of Authorization is missing.");
-        await dialog.GetByLabel("Value", new() { Exact = true }).First.FillAsync("the-token-of-github");
-        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-template-{(phone ? "phone" : "desktop")}") });
+        await values.FillAsync("the-token-of-github");
+        await dialog.GetByLabel("Also for the agent as").FillAsync("GH_TOKEN");
+        await dialog.GetByLabel("What the agent should know about it").FillAsync("Ask before you push.");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-kind-http-{(phone ? "phone" : "desktop")}") });
         await dialog.GetByText("Save").ClickAsync();
         await Expect(dialog).ToHaveCountAsync(0);
 
+        // The kind is the command, so only the package is typed. It does no harm to paste both.
         await page.GetByText("Add server").ClickAsync();
-        await dialog.GetByLabel("Template").SelectOptionAsync("Grafana");
-        await dialog.GetByLabel("Value", new() { Exact = true }).First.FillAsync("https://grafana.example.com");
-        await dialog.GetByLabel("Value", new() { Exact = true }).Last.FillAsync("the-token-of-grafana");
+        await name.FillAsync("grafana");
+        await dialog.GetByLabel("Kind").SelectOptionAsync("uvx (Python package)");
+        await dialog.GetByLabel("Package and its arguments").FillAsync("uvx mcp-grafana -disable-write");
+        await dialog.GetByText("Add variable").ClickAsync();
+        await dialog.GetByLabel("Name of the value").FillAsync("GRAFANA_URL");
+        await dialog.GetByLabel("Secret").UncheckAsync();
+        await values.FillAsync("https://grafana.example.com");
+        await dialog.GetByText("Add variable").ClickAsync();
+        await dialog.GetByLabel("Name of the value").Last.FillAsync("GRAFANA_TOKEN");
+        await values.Last.FillAsync("the-token-of-grafana");
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-kind-uvx-{(phone ? "phone" : "desktop")}") });
         await dialog.GetByText("Save").ClickAsync();
-        await Expect(dialog).ToHaveCountAsync(0);
+        await Expect(page.GetByText("uvx mcp-grafana -disable-write")).ToBeVisibleAsync();
 
-        // What is no secret can be read again.
+        // What is no secret can be read again, and another kind is another command.
         await page.GetByRole(AriaRole.Button, new() { Name = "Change grafana" }).ClickAsync();
-        await Expect(dialog.GetByLabel("Value", new() { Exact = true }).First).ToHaveValueAsync("https://grafana.example.com");
-        await Expect(dialog.GetByLabel("Value", new() { Exact = true }).Last).ToHaveValueAsync("");
-        await dialog.GetByText("Cancel").ClickAsync();
+        await Expect(dialog.GetByLabel("Package and its arguments")).ToHaveValueAsync("mcp-grafana -disable-write");
+        await Expect(values.First).ToHaveValueAsync("https://grafana.example.com");
+        await Expect(values.Last).ToHaveValueAsync("");
+        await dialog.GetByLabel("Kind").SelectOptionAsync("npx (Node package)");
+        await dialog.GetByText("Save").ClickAsync();
+        await Expect(page.GetByText("npx -y mcp-grafana -disable-write")).ToBeVisibleAsync();
 
         var servers = (await old.StartRunnerAsync()).Settings!;
-        Assert.Equal(["Bearer the-token-of-github", "true"], servers.Servers[0].Values!.Take(2).Select(v => v.Value));
+        Assert.Equal(("Bearer the-token-of-github", "Ask before you push."), (servers.Servers[0].Values!.Single().Value, servers.Servers[0].Instructions));
         Assert.Equal(("GH_TOKEN", "the-token-of-github"), (servers.Variables.Single().Name, servers.Variables.Single().Value));
         Assert.Equal(["https://grafana.example.com", "the-token-of-grafana"], servers.Servers[1].Values!.Select(v => v.Value));
 
