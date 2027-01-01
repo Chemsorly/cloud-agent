@@ -4,7 +4,7 @@ using CloudAgent.TestHost;
 using Testcontainers.PostgreSql;
 
 const int port = 8080;
-await using var postgres = new PostgreSqlBuilder("postgres:18-alpine").Build();
+await using var postgres = new PostgreSqlBuilder("postgres:19-alpine").Build();
 await postgres.StartAsync();
 await using var installation = await Installation.StartAsync(postgres.GetConnectionString(), withRunners: true,
     new Dictionary<string, string> { [TestLogin.EverybodyIs] = "you" }, port);

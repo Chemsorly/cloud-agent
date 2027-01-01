@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:18-alpine
+          image: postgres:19-alpine
           env: [{ name: POSTGRES_PASSWORD, value: only-for-this-test }]
           readinessProbe: { exec: { command: [pg_isready, -U, postgres] }, periodSeconds: 2 }
 ---
