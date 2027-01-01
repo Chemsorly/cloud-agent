@@ -31,6 +31,16 @@
         {
             <Note Kind="bad" Title="The session was not started" Text="@_problem" />
         }
+        @if (_settings is { Servers: { Count: > 0 } servers })
+        {
+            <fieldset class="picks">
+                <legend>MCP servers</legend>
+                @foreach (var server in servers)
+                {
+                    <label @key="server.Id"><input type="checkbox" checked="@Servers.Contains(server.Id!.Value)" @onchange="e => Pick(server.Id!.Value, e.Value is true)" />@server.Name</label>
+                }
+            </fieldset>
+        }
         @if (Feed.Offer is { } offer)
         {
             var machine = _machine ?? offer.Default;
@@ -50,6 +60,10 @@
     private ModelChoice? _model;
     private bool _isModelPicked;
     private Machine? _machine;
+    private IReadOnlyList<Guid>? _servers;
+
+    /// <summary>For the servers to choose from. Null until they are loaded.</summary>
+    private UserSettings? _settings;
 
     // The same for every try, so a session whose answer got lost isn't started twice.
     private (NewSession? Session, Guid Id, Guid Prompt) _last;
@@ -59,15 +73,31 @@
 
     private ModelChoice? Model => _isModelPicked ? _model : Feed.Sessions?.FirstOrDefault(s => s.Agent == Agent && s.Model is not null)?.Model;
 
+    /// <summary>Those of the session that was used last, as far as they still exist. All of them before the first session.</summary>
+    private IReadOnlyList<Guid> Servers => _servers ??
+    [
+        .. (_settings?.Servers ?? []).Select(s => s.Id!.Value).Where(id => Feed.Sessions?.FirstOrDefault()?.Servers?.Contains(id) != false)
+    ];
+
     private bool IsThere(string agent) => Feed.Offer?.Agents.Any(a => a.Id == agent) == true;
 
     protected override async Task OnInitializedAsync()
     {
         Feed.Changed += StateHasChanged;
         _text = await Unsent.ReadAsync(null);
+        try
+        {
+            _settings = await Api.ReadSettingsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // Tried again at the start of the session.
+        }
     }
 
     private void Pick(string agent) => (_agent, _model, _isModelPicked) = (agent, null, false);
+
+    private void Pick(Guid server, bool isPicked) => _servers = isPicked ? [.. Servers, server] : [.. Servers.Where(s => s != server)];
 
     private Task KeepAsync(string? text)
     {
@@ -82,14 +112,17 @@
             _problem = "The server can't be reached. Your text is still here, try again.";
             return;
         }
-        NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine);
-        if (_last.Session is null || With(_last.Id, _last.Prompt) != _last.Session)
-        {
-            _last = (null, Guid.NewGuid(), Guid.NewGuid());
-            _last.Session = With(_last.Id, _last.Prompt);
-        }
         try
         {
+            _settings ??= await Api.ReadSettingsAsync();
+            // The same list as long as nothing is changed, so the comparison below sees that.
+            _servers ??= Servers;
+            NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine, _servers);
+            if (_last.Session is null || With(_last.Id, _last.Prompt) != _last.Session)
+            {
+                _last = (null, Guid.NewGuid(), Guid.NewGuid());
+                _last.Session = With(_last.Id, _last.Prompt);
+            }
             _problem = await Api.CreateAsync(_last.Session!);
         }
         catch (HttpRequestException)

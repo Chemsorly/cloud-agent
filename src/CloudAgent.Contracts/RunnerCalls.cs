@@ -8,7 +8,7 @@ public sealed record RunnerStart(Guid StartId, string Version, string? Architect
 /// <param name="Agent">For example <c>claude</c>.</param>
 /// <param name="LastTurn">The runner numbers its turns from here on. 0 for a new session.</param>
 /// <param name="Model">Null for the agent's own default.</param>
-/// <param name="Settings">With all values.</param>
+/// <param name="Settings">With all values, and only the servers of this session.</param>
 public sealed record RunnerSession(Guid SessionId, string Agent, int LastTurn, Machine Machine, ModelChoice? Model = null,
     UserSettings? Settings = null);
 

@@ -2,9 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace CloudAgent.Contracts;
 
-/// <summary>What all sessions of one person get. Counts from the next start of a pod.</summary>
+/// <summary>What a person has set up. Counts from the next start of a pod.</summary>
 /// <param name="Instructions">Markdown, read by every agent first.</param>
-/// <param name="Variables">Environment variables, for example a token.</param>
+/// <param name="Servers">A session gets those that were chosen for it.</param>
+/// <param name="Variables">Environment variables of all sessions, for example a token.</param>
 public sealed partial record UserSettings(string Instructions, IReadOnlyList<McpServer> Servers, IReadOnlyList<Variable> Variables)
 {
     private const int MostText = 100_000;
@@ -26,14 +27,17 @@ public sealed partial record UserSettings(string Instructions, IReadOnlyList<Mcp
             if (server.Transport != McpTransport.Stdio
                 && !(Uri.TryCreate(server.Target, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"))
                 return $"The address of {server.Name} has to begin with https:// or http://.";
+            if (server.Instructions?.Length > MostText)
+                return $"The instructions for {server.Name} are too long.";
             foreach (var value in server.Values ?? [])
                 if (!(server.Transport == McpTransport.Stdio ? VariableName() : HeaderName()).IsMatch(value.Name))
                     return $"\"{value.Name}\" is not a possible name.";
         }
-        if (Variables.FirstOrDefault(v => !VariableName().IsMatch(v.Name)) is { } wrong)
-            return $"\"{wrong.Name}\" can't be the name of a variable. Use letters, digits and _.";
-        if (Variables.FirstOrDefault(v => v.Name is "HOME" or "PATH") is { } ours)
-            return $"{ours.Name} belongs to the session and can't be changed.";
+        var variables = Variables.Select(v => v.Name).Concat(Servers.SelectMany(s => s.Values ?? []).Select(v => v.PassedAs).OfType<string>()).ToList();
+        if (variables.Find(v => !VariableName().IsMatch(v)) is { } wrong)
+            return $"\"{wrong}\" can't be the name of a variable. Use letters, digits and _.";
+        if (variables.Find(v => v is "HOME" or "PATH") is { } ours)
+            return $"{ours} belongs to the session and can't be changed.";
         return Twice(Servers.Select(s => s.Name)) ?? Twice(Variables.Select(v => v.Name))
             ?? Servers.Select(s => Twice((s.Values ?? []).Select(v => v.Name))).FirstOrDefault(p => p is not null);
     }
@@ -55,11 +59,25 @@ public sealed partial record UserSettings(string Instructions, IReadOnlyList<Mcp
 
 /// <param name="Target">The command with its arguments for <see cref="McpTransport.Stdio"/>, otherwise the address.</param>
 /// <param name="Values">Environment variables of the command, or headers for the address.</param>
-public sealed record McpServer(string Name, McpTransport Transport, string Target, IReadOnlyList<Variable>? Values = null);
+/// <param name="Id">Made by the browser. Sessions remember it, so the name can change.</param>
+/// <param name="Instructions">What the agent should know about it, as Markdown. Added to the system prompt of the sessions that have this server.</param>
+public sealed record McpServer(
+    string Name, McpTransport Transport, string Target, IReadOnlyList<Variable>? Values = null, Guid? Id = null, string? Instructions = null);
 
 public enum McpTransport { Unknown, Stdio, Http, Sse }
 
 /// <param name="Value">
-/// A browser never gets it. From a browser, null means: as it is stored. The runner gets all values.
+/// A browser only gets it when it is plain. From a browser, null means: as it is stored. The runner gets all values.
 /// </param>
-public sealed record Variable(string Name, string? Value = null, DateTimeOffset? SetAt = null);
+/// <param name="IsPlain">True when it is no secret.</param>
+/// <param name="PassedAs">
+/// For a value of a server: the agent gets it as an environment variable with this name too, for example <c>GH_TOKEN</c> for <c>git</c>.
+/// </param>
+public sealed record Variable(
+    string Name, string? Value = null, DateTimeOffset? SetAt = null, bool? IsPlain = null, string? PassedAs = null)
+{
+    private const string Scheme = "Bearer ";
+
+    /// <summary>The value without the word that stands before a token in a header.</summary>
+    public string? Token() => Value?.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase) == true ? Value[Scheme.Length..].Trim() : Value;
+}

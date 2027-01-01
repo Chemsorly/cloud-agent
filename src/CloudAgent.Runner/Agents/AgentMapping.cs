@@ -30,6 +30,10 @@ internal class AgentMapping
     /// <param name="instructions">What the person has written, may be empty.</param>
     public virtual void WriteRules(string home, string environment, string instructions) { }
 
+    /// <summary>What a new or loaded session has to say, in the way of this agent, so the text is added to its system prompt.</summary>
+    /// <returns>For <c>_meta</c>. Null when the agent has no way for it.</returns>
+    public virtual JsonObject? AddToSystemPrompt(string text) => null;
+
     /// <summary>The message a subagent belongs to, or null.</summary>
     public virtual string? ParentOf(JsonNode? update) => null;
 

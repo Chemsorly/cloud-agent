@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using CloudAgent.Contracts;
 using static CloudAgent.Runner.Tests.RunnerProcess;
 
@@ -286,5 +287,40 @@ public sealed class SettingsTests
             Assert.Contains(fact, machine);
         Assert.DoesNotContain(Token, machine);
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(runner.Drive, "workspace")));
+    }
+
+    [Fact]
+    public async Task A_token_is_hidden_without_its_header_too_and_a_plain_value_is_not()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Settings = new UserSettings("",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp",
+                [new Variable("Authorization", Header, PassedAs: "MY_TOKEN"), new Variable("X-Toolsets", "repos,issues", IsPlain: true)],
+                Instructions: "Ask before you push.")
+        ], [new Variable("MY_TOKEN", Header[7..])]));
+        runner.Prompt("leak");
+
+        var text = (await runner.TurnsAsync(1)).OfType<AgentText>().Single().Text;
+        Assert.DoesNotContain(Header[7..], text);
+        Assert.EndsWith(" [hidden]", text);
+        Assert.Contains("repos,issues", text);
+    }
+
+    [Fact]
+    public async Task What_the_agent_should_know_about_its_servers_is_in_its_system_prompt_also_after_a_restart()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Settings = new UserSettings("",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp", Instructions: "Ask before you push.\n"),
+            new McpServer("files", McpTransport.Stdio, "npx -y files"),
+            new McpServer("grafana", McpTransport.Stdio, "uvx grafana", Instructions: "Only for reading.")
+        ], []));
+        runner.Prompt("system");
+        runner.Prompt("crash");
+        runner.Prompt("system");
+
+        var texts = (await runner.TurnsAsync(3)).OfType<AgentText>().Select(t => JsonNode.Parse(t.Text)!["systemPrompt"]!["append"]!.GetValue<string>());
+        const string expected = "# MCP server `github`\n\nAsk before you push.\n\n# MCP server `grafana`\n\nOnly for reading.";
+        Assert.Equal([expected, expected], texts);
     }
 }

@@ -37,6 +37,8 @@ internal sealed class ClaudeMapping : AgentMapping
         File.WriteAllText(Path.Combine(folder, "cloud-agent-instructions.md"), instructions);
     }
 
+    public override JsonObject AddToSystemPrompt(string text) => new() { ["systemPrompt"] = new JsonObject { ["append"] = text } };
+
     public override string? ParentOf(JsonNode? update) => update.Text("_meta", "claudeCode", "parentToolUseId");
 
     public override bool IsQuestion(string toolName) => toolName == "AskUserQuestion";

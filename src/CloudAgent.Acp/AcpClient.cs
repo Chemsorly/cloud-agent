@@ -81,13 +81,12 @@ public sealed class AcpClient : IAsyncDisposable
             raw);
     }
 
+    /// <param name="meta">What only this tool understands.</param>
     /// <returns>The session's id, and the whole answer with its modes and options.</returns>
-    public async Task<(string SessionId, JsonElement Raw)> NewSessionAsync(string directory, JsonArray? servers = null, CancellationToken ct = default)
+    public async Task<(string SessionId, JsonElement Raw)> NewSessionAsync(
+        string directory, JsonArray? servers = null, JsonObject? meta = null, CancellationToken ct = default)
     {
-        var raw = await _connection.RequestAsync("session/new", new JsonObject
-        {
-            ["cwd"] = directory, ["mcpServers"] = servers?.DeepClone() ?? new JsonArray()
-        }, ct);
+        var raw = await _connection.RequestAsync("session/new", Setup(directory, servers, meta), ct);
         return (Text(raw, "sessionId") ?? throw new InvalidDataException("The tool returned no session id."), raw);
     }
 
@@ -95,11 +94,22 @@ public sealed class AcpClient : IAsyncDisposable
     /// Continues a stored session. Its history arrives as updates before this completes.
     /// <paramref name="directory"/> must be the one the session was created in.
     /// </summary>
-    public Task<JsonElement> LoadSessionAsync(string sessionId, string directory, JsonArray? servers = null, CancellationToken ct = default) =>
-        _connection.RequestAsync("session/load", new JsonObject
-        {
-            ["sessionId"] = sessionId, ["cwd"] = directory, ["mcpServers"] = servers?.DeepClone() ?? new JsonArray()
-        }, ct);
+    /// <param name="meta">What only this tool understands.</param>
+    public Task<JsonElement> LoadSessionAsync(
+        string sessionId, string directory, JsonArray? servers = null, JsonObject? meta = null, CancellationToken ct = default)
+    {
+        var setup = Setup(directory, servers, meta);
+        setup["sessionId"] = sessionId;
+        return _connection.RequestAsync("session/load", setup, ct);
+    }
+
+    private static JsonObject Setup(string directory, JsonArray? servers, JsonObject? meta)
+    {
+        var setup = new JsonObject { ["cwd"] = directory, ["mcpServers"] = servers?.DeepClone() ?? new JsonArray() };
+        if (meta is not null)
+            setup["_meta"] = meta.DeepClone();
+        return setup;
+    }
 
     /// <summary>Sets one of the session's options, for example its model. The ids come from the answer to a new session.</summary>
     public Task<JsonElement> SetOptionAsync(string sessionId, string optionId, string value, CancellationToken ct = default) =>

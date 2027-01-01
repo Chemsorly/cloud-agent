@@ -29,6 +29,7 @@ internal sealed class LockedSession : IAsyncDisposable
         Model = row.Get<string>("model");
         Effort = row.Get<string>("effort");
         Machine = row.Json<Machine>("machine");
+        Servers = row.Get<Guid[]>("servers");
         Awake = row.Get<bool>("awake");
         WokenAt = row.Get<DateTimeOffset?>("woken_at");
         LastSeq = row.Get<long>("last_seq");
@@ -52,6 +53,10 @@ internal sealed class LockedSession : IAsyncDisposable
     public string Owner { get; }
     public string Agent { get; }
     public Machine Machine { get; set; }
+
+    /// <summary>The MCP servers that were chosen for it. Null for all.</summary>
+    public Guid[]? Servers { get; }
+
     public string? Name { get; set; }
 
     /// <summary>By a person. The agent's names don't count any more.</summary>
