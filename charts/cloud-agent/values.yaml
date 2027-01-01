@@ -61,7 +61,7 @@ database:
 
 keys:
   # Two long random values. The first one needs at least 32 characters. If it changes, running runners lose their access,
-  # everybody has to sign in again, and stored variables, tokens and logins have to be entered anew.
+  # everybody has to sign in again, and stored variables and tokens have to be entered anew.
   existingSecret: ""
   masterKeyKey: master-key
   controllerKeyKey: controller-key
