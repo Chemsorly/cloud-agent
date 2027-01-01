@@ -7,7 +7,10 @@
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
 - **A login server** with OpenID Connect, for example Keycloak.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
-- **A subscription** for the agent. For Claude: a token from `claude setup-token`.
+- **A login for the agent.** For Claude: a token of your subscription from `claude setup-token`, or an API key.
+
+**One installation has one login for the agent, and everybody who may sign in uses it.** A subscription belongs to one person, so with a token
+from `claude setup-token` only that person should be in the group. Use an API key for more people.
 
 Nodes can be x86 or ARM.
 
@@ -38,7 +41,15 @@ kubectl -n cloud-agent create secret generic cloud-agent-keys \
 | `cloud-agent-keys` | `master-key`, `controller-key` | Random, the first with at least 32 characters |
 | `cloud-agent-database` | `username`, `password` | |
 | `cloud-agent-login` | `client-secret` | Of the client on the login server |
-| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` | Every key becomes a variable in the sessions |
+| `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Every key becomes a variable in the sessions |
+
+Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
+
+```sh
+kubectl -n cloud-agent create secret generic cloud-agent-database --from-file=username=db-user --from-file=password=db-password
+kubectl -n cloud-agent create secret generic cloud-agent-login --from-file=client-secret=client-secret
+kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAUDE_CODE_OAUTH_TOKEN=claude-token
+```
 
 **Keep a copy of the master key.** Variables and tokens from the settings page are encrypted with it. With another key they have to be entered again.
 
@@ -64,10 +75,15 @@ agents:
 ```
 
 ```sh
+git clone https://github.com/Chemsorly/cloud-agent
+cd cloud-agent
 helm upgrade --install cloud-agent charts/cloud-agent --namespace cloud-agent --values values.yaml
 ```
 
 Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yaml): limits, defaults, storage, sudo, metrics.
+
+**Only https.** The chart doesn't send `http://` on to `https://`. Most ingress controllers can do that, for example with an annotation in
+`ingress.annotations`.
 
 **Private networks.** Sessions reach the internet, but no private addresses. If something in your network has a public address, add it to
 `sessions.network.blockedRanges`.
