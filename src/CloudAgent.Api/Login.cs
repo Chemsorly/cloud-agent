@@ -90,11 +90,14 @@ internal static class Login
                 };
             });
         if (settings.IsLocal)
+        {
             // The password is part of the key for the cookies. So a new one ends all logins, and so does a login server.
             services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<IDataProtectionProvider>((cookie, protection) =>
                 cookie.DataProtectionProvider = protection.CreateProtector($"{Admin} {settings.AdminPassword}"));
-        else
-            authentication.AddOpenIdConnect(oidc =>
+            return;
+        }
+        authentication
+            .AddOpenIdConnect(oidc =>
             {
                 oidc.Authority = settings.Authority;
                 oidc.RequireHttpsMetadata = settings.Authority.StartsWith("https:");
