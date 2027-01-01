@@ -75,6 +75,7 @@ a.btn.primary { color: var(--on-fill); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 750; letter-spacing: -.01em; }
 .brand .icon-line { width: 34px; height: 34px; padding: 7px; border-radius: 9px; background: var(--fill); color: var(--on-fill); }
 .card { width: 100%; max-width: 420px; display: grid; gap: 14px; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.card form { display: grid; gap: 14px; }
 
 .lab { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; min-width: 0; margin: 0; padding: 0; border: 0; align-content: start; }
 .lab legend { padding: 0 0 5px; }

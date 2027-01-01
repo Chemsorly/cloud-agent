@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace CloudAgent.Cluster.Tests;
 
 public sealed class SleepTests
@@ -89,6 +91,33 @@ public sealed class RightsTests
         }
         else
             Assert.Contains("no new privileges", result);
+    }
+}
+
+public sealed class SecretTests
+{
+    private const string SignIn = "wget -q -O /dev/null --header 'X-Cloud-Agent: 1' --header 'Content-Type: application/json'";
+
+    [Fact]
+    public async Task The_chart_makes_a_password_once_and_it_signs_in()
+    {
+        var cluster = await Cluster.Shared;
+        async Task<string> PasswordAsync() => Encoding.UTF8.GetString(Convert.FromBase64String(
+            await cluster.KubectlAsync("get", "secret", "cloud-agent-admin", "-o", "jsonpath={.data.password}")));
+        var password = await PasswordAsync();
+        Assert.Equal(64, password.Length);
+
+        // As with an upgrade.
+        await cluster.KubectlAsync("delete", "job", "cloud-agent-secrets");
+        await cluster.KubectlAsync("apply", "-f", "/tmp/chart.yaml");
+        await cluster.KubectlAsync("wait", "--for=condition=complete", "job/cloud-agent-secrets", "--timeout=60s");
+        Assert.Contains("stays as it is", await cluster.KubectlAsync("logs", "job/cloud-agent-secrets"));
+        Assert.Equal(password, await PasswordAsync());
+
+        var api = (await cluster.KubectlAsync("get", "service", "cloud-agent", "-o", "jsonpath={.spec.clusterIP}")).Trim();
+        await cluster.RunAsync("sh", "-c", $"{SignIn} --post-data '{{\"password\":\"{password}\"}}' http://{api}/api/sign-in");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            cluster.RunAsync("sh", "-c", $"{SignIn} --post-data '{{\"password\":\"wrong\"}}' http://{api}/api/sign-in"));
     }
 }
 

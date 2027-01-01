@@ -22,6 +22,15 @@ public static partial class Routes
     /// <summary>GET, a page: signs in and comes back to the path in <c>?to=</c>. <c>?again=true</c> asks for the password anew.</summary>
     public const string Login = "/login";
 
+    /// <summary>
+    /// POST <see cref="PasswordLogin"/>: signs in as <c>admin</c>. 401 when it is wrong, 429 after too many tries. Only there without a
+    /// login server.
+    /// </summary>
+    public const string SignIn = "/api/sign-in";
+
+    /// <summary>A header in every answer to a browser when there is no login server: the page then asks for the password.</summary>
+    public const string LocalLoginHeader = "X-Local-Login";
+
     /// <summary>GET and PUT <see cref="UserSettings"/>. 400 with a text when something is wrong.</summary>
     public const string Settings = "/api/settings";
 

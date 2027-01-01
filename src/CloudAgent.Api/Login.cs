@@ -1,17 +1,22 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.RateLimiting;
 using CloudAgent.Contracts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace CloudAgent.Api;
 
 internal sealed class LoginSettings
 {
-    /// <summary>For example <c>https://login.example.com/realms/home</c>.</summary>
+    /// <summary>For example <c>https://login.example.com/realms/home</c>. Empty: there is only the local account <c>admin</c>.</summary>
     public string Authority { get; init; } = "";
 
     public string ClientId { get; init; } = "cloud-agent";
@@ -23,6 +28,11 @@ internal sealed class LoginSettings
     /// <summary>The claim of the ID token with the groups.</summary>
     public string GroupClaim { get; init; } = "groups";
 
+    /// <summary>Of <c>admin</c>. Doesn't count with a login server: it would be a second door, without a second factor.</summary>
+    public string AdminPassword { get; init; } = "";
+
+    public bool IsLocal => string.IsNullOrWhiteSpace(Authority);
+
     /// <summary>Counts from the last use.</summary>
     public TimeSpan Lifetime { get; init; } = TimeSpan.FromDays(7);
 
@@ -32,7 +42,10 @@ internal sealed class LoginSettings
     public TimeSpan MaxLifetime { get; init; } = TimeSpan.FromDays(30);
 }
 
-/// <summary>Signing in with OpenID Connect. After that only our own cookie counts; no token of the login server is kept.</summary>
+/// <summary>
+/// Signing in with OpenID Connect, or without a login server as <c>admin</c> with a password. After that only our own cookie counts; no
+/// token of the login server is kept.
+/// </summary>
 internal static class Login
 {
     private const string Again = "again";
@@ -40,11 +53,21 @@ internal static class Login
     /// <summary>In the cookie: when somebody signed in. It stays the same when the cookie is renewed.</summary>
     private const string Began = "began";
 
+    private const string Cookie = CookieAuthenticationDefaults.AuthenticationScheme;
+    private const string Admin = "admin";
+    private const string Tries = "tries";
+
     public static void AddLogin(this IServiceCollection services, LoginSettings settings)
     {
         // Every replica has the same key, so each accepts the cookies of the others.
         services.AddSingleton<IDataProtectionProvider, Protection>();
-        services
+        services.AddRateLimiter(limiter =>
+        {
+            limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            limiter.AddPolicy(Tries, context => RateLimitPartition.GetFixedWindowLimiter(
+                AddressOf(context), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+        });
+        var authentication = services
             .AddAuthentication(options =>
             {
                 options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -65,7 +88,15 @@ internal static class Login
                         context.RejectPrincipal();
                     return Task.CompletedTask;
                 };
-            })
+            });
+        if (settings.IsLocal)
+        {
+            // The password is part of the key for the cookies. So a new one ends all logins, and so does a login server.
+            services.AddOptions<CookieAuthenticationOptions>(Cookie).Configure<IDataProtectionProvider>((cookie, protection) =>
+                cookie.DataProtectionProvider = protection.CreateProtector($"{Admin} {settings.AdminPassword}"));
+            return;
+        }
+        authentication
             .AddOpenIdConnect(oidc =>
             {
                 oidc.Authority = settings.Authority;
@@ -136,8 +167,8 @@ internal static class Login
         app.UseAuthentication();
     }
 
-    /// <summary>Calls get a plain 401. Only this address leads to the login server.</summary>
-    public static void MapLogin(this WebApplication app)
+    /// <summary>Calls get a plain 401. Only <see cref="Routes.Login"/> leads to the login server.</summary>
+    public static void MapLogin(this WebApplication app, LoginSettings settings)
     {
         app.MapPost(Routes.SignOut, (HttpContext context) => context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme))
             .WithMetadata(new CallerMetadata(Caller.Browser));
@@ -152,6 +183,15 @@ internal static class Login
                 user.FindFirstValue("sub")!,
                 context.LoginEnd());
         }).WithMetadata(new CallerMetadata(Caller.Browser));
+        var anyone = new CallerMetadata(Caller.Anyone);
+        if (settings.IsLocal)
+        {
+            app.MapPost(Routes.SignIn, SignInAsync).WithMetadata(anyone, new RequestSizeLimitAttribute(10_000)).RequireRateLimiting(Tries);
+            // For bookmarks. The page itself asks for the password.
+            app.MapGet(Routes.Login, () => Results.Redirect("/")).WithMetadata(anyone);
+            return;
+        }
+        app.MapPost(Routes.SignIn, () => Results.NotFound()).WithMetadata(anyone);
         app.MapGet(Routes.Login, async (HttpContext context, string? to, bool? again) =>
         {
             var properties = new AuthenticationProperties
@@ -170,8 +210,33 @@ internal static class Login
                 // The login server doesn't answer, or refuses us.
                 Fail(context, ex);
             }
-        }).WithMetadata(new CallerMetadata(Caller.Anyone));
+        }).WithMetadata(anyone);
     }
+
+    private static async Task<IResult> SignInAsync(HttpContext context, PasswordLogin login, ApiSettings settings, ILoggerFactory logs)
+    {
+        // Hashed, so the time doesn't tell the length either.
+        if (!CryptographicOperations.FixedTimeEquals(Hash(login.Password), Hash(settings.Login.AdminPassword)))
+        {
+            logs.CreateLogger(typeof(Login)).LogWarning("Signing in failed: wrong password, from {Address}", AddressOf(context));
+            return Results.Unauthorized();
+        }
+        var user = new ClaimsIdentity([new Claim("iss", "local"), new Claim("sub", Admin), new Claim("preferred_username", Admin)], Cookie);
+        var properties = new AuthenticationProperties { IsPersistent = true, Items = { [Began] = $"{DateTimeOffset.UtcNow:O}" } };
+        await context.SignInAsync(Cookie, new ClaimsPrincipal(user), properties);
+        return Results.NoContent();
+
+        static byte[] Hash(string? password) => SHA256.HashData(Encoding.UTF8.GetBytes(password ?? ""));
+    }
+
+    /// <summary>
+    /// Of the browser: the last entry, which the ingress adds. Those before it can be made up. Only for the limit and the log, because
+    /// without an ingress all of it can be made up.
+    /// </summary>
+    private static IPAddress AddressOf(HttpContext context) =>
+        IPEndPoint.TryParse(context.Request.Headers["X-Forwarded-For"].ToString().Split(',')[^1].Trim(), out var client)
+            ? client.Address
+            : context.Connection.RemoteIpAddress ?? IPAddress.None;
 
     /// <summary>When the login of this request ends, if nobody uses it any more. Null when it isn't known.</summary>
     public static DateTimeOffset? LoginEnd(this HttpContext context)

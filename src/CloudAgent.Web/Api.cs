@@ -179,6 +179,19 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         response.EnsureSuccessStatusCode();
     }
 
+    /// <returns>A text when it didn't work.</returns>
+    public async Task<string?> SignInAsync(string password)
+    {
+        using var response = await SendAsync(HttpMethod.Post, Routes.SignIn, new PasswordLogin(password));
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.Unauthorized: return "This password is wrong.";
+            case HttpStatusCode.TooManyRequests: return "Too many tries. Wait a minute, then try again.";
+        }
+        response.EnsureSuccessStatusCode();
+        return null;
+    }
+
     public async Task SignOutAsync()
     {
         using var response = await SendAsync(HttpMethod.Post, Routes.SignOut, null);

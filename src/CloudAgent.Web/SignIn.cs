@@ -13,6 +13,9 @@ public sealed class SignIn(NavigationManager navigation)
     /// <summary>It was fine when the page was opened.</summary>
     public bool HasEnded { get; private set; }
 
+    /// <summary>There is no login server, so this page asks for the password.</summary>
+    public bool IsLocal { get; private set; }
+
     /// <summary>Leads to the login, and back to the same page.</summary>
     public string Address => $"{Routes.Login}?to=/{Uri.EscapeDataString(navigation.ToBaseRelativePath(navigation.Uri))}";
 
@@ -22,12 +25,13 @@ public sealed class SignIn(NavigationManager navigation)
     {
         if (response.StatusCode != HttpStatusCode.Unauthorized && !response.IsSuccessStatusCode)
             return;
+        IsLocal = response.Headers.Contains(Routes.LocalLoginHeader);
         var isSignedIn = response.IsSuccessStatusCode;
         if (isSignedIn == IsSignedIn)
             return;
         if (isSignedIn && IsSignedIn == false)
         {
-            // Somebody signed in again in another tab.
+            // Here with the password, or in another tab.
             navigation.Refresh(forceReload: true);
             return;
         }

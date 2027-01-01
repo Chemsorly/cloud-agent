@@ -1,5 +1,6 @@
 @page "/profile"
 @inject Api Api
+@inject SignIn SignIn
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
@@ -89,7 +90,7 @@
         {
             // Not allowed, so there is nothing.
         }
-        // Loads everything anew, so nothing of this person stays in memory.
-        Navigation.NavigateTo("signed-out", forceLoad: true);
+        // Loads everything anew, so nothing of this person stays in memory. The other page is about the login server.
+        Navigation.NavigateTo(SignIn.IsLocal ? "" : "signed-out", forceLoad: true);
     }
 }
