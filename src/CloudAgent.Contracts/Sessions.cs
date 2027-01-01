@@ -57,8 +57,8 @@ public sealed record Machine(
     };
 }
 
-/// <summary>Why a pod can't start.</summary>
-public enum PodProblem { Other, NoRoom, Image, Drive }
+/// <summary>Why a pod can't start, or doesn't answer any more: its node is gone.</summary>
+public enum PodProblem { Other, NoRoom, Image, Drive, Node }
 
 /// <summary>For a dashboard: the sessions of all people in numbers, without the deleted ones.</summary>
 /// <param name="Working">Awake, and starting or in a turn. Not those in <paramref name="NeedsYou"/>.</param>
