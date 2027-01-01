@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
 using CloudAgent.Contracts;
 using CloudAgent.TestHost;
 
@@ -59,26 +61,30 @@ public sealed class FileTests(ApiFixture api)
 
         var ten = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
-        using (var refused = new HttpRequestMessage(HttpMethod.Put, $"{Routes.For(Routes.File, Guid.NewGuid())}?name=a.txt")
-        {
-            Content = new UnreadableContent(),
-            Headers = { ExpectContinue = true }
-        })
-            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await session.Browser.SendAsync(refused)).StatusCode);
+        await AssertRefusedWithoutReadingBodyAsync(session.User, Guid.NewGuid());
         Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(session, ten, new byte[10]));
 
         var other = await api.NewSessionAsync();
         Assert.Equal(HttpStatusCode.NoContent, await StoreAsync(other, Guid.NewGuid(), new byte[1]));
     }
 
-    private sealed class UnreadableContent : HttpContent
+    /// <summary>Sends a Content-Length and no body: a read would wait for it instead of answering.</summary>
+    private async Task AssertRefusedWithoutReadingBodyAsync(string user, Guid id)
     {
-        public UnreadableContent() => Headers.ContentLength = 1;
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, api.Replicas[0].PublicPort);
+        await using var stream = tcp.GetStream();
+        var request = $"PUT {Routes.For(Routes.File, id)}?name=a.txt HTTP/1.1\r\n" +
+            $"Host: localhost:{api.Replicas[0].PublicPort}\r\n" +
+            $"{Routes.OwnHeader}: 1\r\n{TestLogin.Header}: {user}\r\n" +
+            "Content-Length: 1\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
 
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
-            throw new InvalidOperationException("The body must not be read.");
-
-        protected override bool TryComputeLength(out long length) => (length = 1) > 0;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync(timeout.Token);
+        Assert.NotNull(statusLine);
+        Assert.StartsWith("HTTP/1.1 413", statusLine);
     }
 
     [Theory, InlineData("a.html", "text/html"), InlineData("a.svg", "image/svg+xml"), InlineData("a.png", "text/html")]
