@@ -66,6 +66,8 @@
     private IJSObjectReference? _module;
     private IJSObjectReference? _files;
     private bool _isSending;
+    /// <summary>A page can be left while its script is still loading.</summary>
+    private bool _isGone;
 
     private bool CanSend => (Files?.Files is not null || !string.IsNullOrWhiteSpace(Text)) && Files is null or { IsReady: true };
 
@@ -77,12 +79,15 @@
         {
             _self = DotNetObjectReference.Create(this);
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/CloudAgent.Chat/chat.js");
-            _files = await _module.InvokeAsync<IJSObjectReference>("attach", _form, _self);
+            if (!_isGone)
+                _files = await _module.InvokeAsync<IJSObjectReference>("attach", _form, _self);
         }
         catch (JSException)
         {
             // Writing works without it.
         }
+        if (_isGone)
+            await DisposeAsync();
     }
 
     /// <returns>Where the file goes, or null when it is refused.</returns>
@@ -119,6 +124,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _isGone = true;
         try
         {
             if (_files is not null)
