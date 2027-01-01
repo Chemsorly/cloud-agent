@@ -39,9 +39,9 @@ spec:
             - name: Postgres
               value: "Host={{ required "database.host is needed" .Values.database.host }};Port={{ .Values.database.port }};Database={{ .Values.database.name }};Username=$(DATABASE_USER);Password='$(DATABASE_PASSWORD)'"
             - name: MasterKey
-              valueFrom: { secretKeyRef: { name: {{ required "keys.existingSecret is needed" .Values.keys.existingSecret }}, key: {{ .Values.keys.masterKeyKey }} } }
+              valueFrom: { secretKeyRef: { name: {{ include "cloud-agent.keys" . }}, key: {{ .Values.keys.masterKeyKey }} } }
             - name: ControllerKey
-              valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
+              valueFrom: { secretKeyRef: { name: {{ include "cloud-agent.keys" . }}, key: {{ .Values.keys.controllerKeyKey }} } }
             {{- if .Values.status.existingSecret }}
             - name: StatusKey
               valueFrom: { secretKeyRef: { name: {{ .Values.status.existingSecret }}, key: {{ .Values.status.keyKey }} } }
