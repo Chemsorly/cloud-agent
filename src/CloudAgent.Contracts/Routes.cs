@@ -28,6 +28,9 @@ public static partial class Routes
     /// <summary>POST: forgets the login of this browser.</summary>
     public const string SignOut = "/api/sign-out";
 
+    /// <summary>GET: who is signed in, <see cref="Contracts.Me"/>.</summary>
+    public const string Me = "/api/me";
+
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 
@@ -64,7 +67,10 @@ public static partial class Routes
     /// <summary>PUT: <see cref="ModelChoice"/>, from the next prompt on.</summary>
     public const string Model = "/api/sessions/{session}/model";
 
-    /// <summary>PUT: stores a file with <c>?name=</c>, before a prompt names it. 413 when it is too large. GET: its content.</summary>
+    /// <summary>
+    /// PUT: stores a file with <c>?name=</c>, before a prompt names it. 413 when it is too large or the files of its owner together
+    /// would exceed the limit. GET: its content.
+    /// </summary>
     public const string File = "/api/files/{file}";
 
     /// <summary>POST, no content: starts the pod, to look at files.</summary>
