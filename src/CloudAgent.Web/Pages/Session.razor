@@ -27,7 +27,7 @@ else
         <Below><SessionStatus Of="session" IsLost="_feed.IsLost" /></Below>
         <ChildContent>
             <a class="icon" href="@(Files is null ? $"s/{Id}?files=/" : $"s/{Id}")" title="Files" aria-label="Files" aria-current="@(Files is null ? null : "true")"><Icon Name="folder" /></a>
-            <SessionMenu Items="_menu" />
+            <SessionMenu Items="Menu(session)" />
         </ChildContent>
     </Header>
     <div class="scroll">
@@ -41,6 +41,10 @@ else
                         <button type="button" class="link" @onclick="() => TryAsync(() => Api.WithdrawAsync(Id, prompt.Id))">Withdraw</button>
                     </div>
                 </PromptText>
+            }
+            @if (session.Login is null or LoginSource.None)
+            {
+                <NoLogin Agent="AgentOf(session)" />
             }
             @if (session.State == SessionState.CantStart)
             {
@@ -69,7 +73,7 @@ else
         }
         <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default" Files="_files"
                   Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")">
-            <ModelPicks Agent="Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent)" Value="session.Model"
+            <ModelPicks Agent="AgentOf(session)" Value="session.Model"
                         ValueChanged="m => TryAsync(() => Api.ChooseModelAsync(Id, m!))" />
         </Composer>
     </div>
@@ -120,7 +124,6 @@ else
     private string? _problem;
     private Attachments _files = new();
     private (string? Text, IReadOnlyList<AttachedFile>? Files, Guid Id) _prompt;
-    private IReadOnlyList<SessionMenu.Item> _menu = [];
 
     // The dialogs. Null or false: not open.
     private string? _name;
@@ -136,20 +139,27 @@ else
 
     protected override void OnInitialized()
     {
+        _stop = EventCallback.Factory.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
+        Wakeups.Hidden += OnHidden;
+        Feed.Changed += StateHasChanged;
+    }
+
+    private IReadOnlyList<SessionMenu.Item> Menu(SessionInfo session)
+    {
         var on = EventCallback.Factory;
-        _stop = on.Create(this, () => TryAsync(() => Api.StopAsync(Id)));
-        _menu =
+        return
         [
-            new("Rename", null, on.Create(this, () => _name = _feed.Session?.Name ?? "")),
+            new("Rename", null, on.Create(this, () => _name = session.Name ?? "")),
             new("Machine", "CPU, memory, drive, processor", on.Create(this, OpenMachine)),
+            new("Login", session.LoginText(AgentOf(session)), on.Create(this, () => Navigation.NavigateTo("settings"))),
             new("Export chat", "The whole conversation as Markdown", on.Create(this, ExportAsync), BeginsGroup: true),
             new("Export summary", "The agent writes a handover for another agent. Wakes the session", on.Create(this, () =>
                 SendAsync(new Prompt(Guid.NewGuid(), Summary.Prompt)))),
             new("Delete", "Removes the chat and its files", on.Create(this, () => _isDeleting = true), BeginsGroup: true, IsDanger: true)
         ];
-        Wakeups.Hidden += OnHidden;
-        Feed.Changed += StateHasChanged;
     }
+
+    private AgentInfo? AgentOf(SessionInfo session) => Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent);
 
     protected override async Task OnParametersSetAsync()
     {

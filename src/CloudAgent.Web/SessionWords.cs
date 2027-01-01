@@ -133,6 +133,20 @@ public static class SessionWords
         agent.Account?.Limits?.Where(l => l.ResetsAt > now).OrderByDescending(l => l.UsedPercent).ThenByDescending(l => l.ResetsAt)
             .FirstOrDefault(l => l.UsedPercent >= 99)?.ResetsAt;
 
+    /// <summary>Whose login a session uses. Null when that is not known.</summary>
+    public static string? LoginText(this SessionInfo session, AgentInfo? agent)
+    {
+        var next = agent?.Login?.Source;
+        var now = session.Login ?? next;
+        return now switch
+        {
+            LoginSource.Own => "Yours",
+            LoginSource.Installation => "The one of the installation",
+            LoginSource.None => "None",
+            _ => null
+        } + (next is null || next == now ? "" : ". Another one counts from the next start on");
+    }
+
     public static string AgentName(string agent) => agent switch
     {
         "claude" => "Claude",

@@ -3,14 +3,18 @@ namespace CloudAgent.Contracts;
 /// <summary>First call of the runner. A new <paramref name="StartId"/> tells the API that a turn still open was interrupted.</summary>
 /// <param name="StartId">Made up by the runner whenever it starts.</param>
 /// <param name="Architecture">Of the node, as Kubernetes names it. The first one is kept for good.</param>
-public sealed record RunnerStart(Guid StartId, string Version, string? Architecture = null);
+/// <param name="TakesLogin">True when it takes the login from the answer. An older runner has the one of the installation in its pod.</param>
+public sealed record RunnerStart(Guid StartId, string Version, string? Architecture = null, bool? TakesLogin = null);
 
 /// <param name="Agent">For example <c>claude</c>.</param>
 /// <param name="LastTurn">The runner numbers its turns from here on. 0 for a new session.</param>
 /// <param name="Model">Null for the agent's own default.</param>
 /// <param name="Settings">With all values, and only the servers of this session.</param>
+/// <param name="Login">
+/// The one login this session works with, as variables for the agent. Empty when there is none. Null from an API that is older than that.
+/// </param>
 public sealed record RunnerSession(Guid SessionId, string Agent, int LastTurn, Machine Machine, ModelChoice? Model = null,
-    UserSettings? Settings = null);
+    UserSettings? Settings = null, IReadOnlyList<Variable>? Login = null);
 
 /// <summary>Sent again, unchanged, until the API confirms it with a <see cref="BatchResult"/>. The next one follows after that.</summary>
 /// <param name="Number">Counts up from 1 per start of the runner. The API ignores a number it already has.</param>

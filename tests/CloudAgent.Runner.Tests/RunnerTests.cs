@@ -227,6 +227,35 @@ public sealed class AccessTests
     }
 
     [Fact]
+    public async Task The_agent_gets_the_login_of_the_api_and_the_chat_does_not_show_it()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Login = [new Variable("ANTHROPIC_API_KEY", "key-of-somebody")]);
+        runner.Prompt("logins");
+        runner.Prompt("say My key is key-of-somebody");
+
+        var texts = (await runner.TurnsAsync(2)).OfType<AgentText>().Select(t => t.Text).ToList();
+        Assert.Equal("ANTHROPIC_API_KEY=key-of-somebody", string.Concat(texts[0].Reverse()));
+        Assert.Equal("My key is [hidden]", texts[1]);
+        await runner.EndAsync();
+        foreach (var file in Directory.EnumerateFiles(runner.Drive, "*", SearchOption.AllDirectories))
+            Assert.DoesNotContain("key-of-somebody", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task With_an_older_api_the_agent_waits_for_its_login()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r => r.Login = null);
+        runner.Prompt("logins");
+        await runner.UntilAsync(r => r.Starts.Count >= 2);
+        Assert.Empty(runner.Log);
+
+        runner.Login = [new Variable("ANTHROPIC_API_KEY", "key-of-somebody")];
+        Assert.Equal("ANTHROPIC_API_KEY=key-of-somebody", string.Concat(RunnerProcess.Text(await runner.TurnsAsync(1)).Reverse()));
+        // For the API it is one start, so nothing counts as interrupted.
+        Assert.Single(runner.Starts.Distinct());
+    }
+
+    [Fact]
     public async Task Only_the_api_may_call_the_runner()
     {
         await using var runner = await RunnerProcess.StartAsync();

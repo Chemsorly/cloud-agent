@@ -13,7 +13,7 @@ public sealed class PodTests
     private static readonly ControllerSettings Settings = new()
     {
         ApiUrl = new Uri("http://api:8081"), ControllerKey = "key", Namespace = "agents", Limit = Small,
-        Agents = new Dictionary<string, AgentImage> { ["claude"] = new() { Image = "session:1", LoginSecret = "claude-login" } },
+        Agents = new Dictionary<string, AgentImage> { ["claude"] = new() { Image = "session:1" } },
         RootNodes = new Dictionary<string, string> { ["userns"] = "yes" }
     };
 

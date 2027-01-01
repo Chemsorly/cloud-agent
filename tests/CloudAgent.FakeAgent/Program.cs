@@ -188,6 +188,11 @@ async Task PromptAsync(JsonNode message, string what, string prompt)
         case "secret":
             Say(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") ?? "nothing");
             break;
+        case "logins":
+            // Every login it has. Backwards, because the runner hides values it knows.
+            Say(string.Concat(string.Join(',', new[] { "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY" }
+                .Where(n => Environment.GetEnvironmentVariable(n) is not null).Select(n => $"{n}={Environment.GetEnvironmentVariable(n)}")).Reverse()));
+            break;
         case "setup":
             // Backwards, because the runner hides values it knows.
             Say(string.Concat($"{servers} {Environment.GetEnvironmentVariable("MY_TOKEN")}".Reverse()));

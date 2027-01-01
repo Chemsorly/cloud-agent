@@ -46,6 +46,9 @@ internal sealed class ApiSettings
     /// <summary>What a session can be started with. The Controller knows the image of each.</summary>
     public IReadOnlyList<string> Agents { get; init; } = [];
 
+    /// <summary>The login of the installation for each agent: names and values of variables. An agent without one is not here.</summary>
+    public IReadOnlyDictionary<string, Dictionary<string, string>> Logins { get; init; } = new Dictionary<string, Dictionary<string, string>>();
+
     public static ApiSettings From(IConfiguration configuration)
     {
         var settings = configuration.Get<ApiSettings>()!;
