@@ -24,12 +24,14 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         await using (var connection = await database.OpenConnectionAsync(ct))
             await connection.ExecuteAsync(
                 """
-                insert into sessions (id, owner, agent, model, effort, machine, awake, name) values ($1, $2, $3, $4, $5, $6::json, true, $7)
+                insert into sessions (id, owner, agent, model, effort, machine, awake, name, servers)
+                values ($1, $2, $3, $4, $5, $6::json, true, $7, $8)
                 on conflict do nothing
                 """,
                 [
                     wanted.Id, owner.Id, wanted.Agent, wanted.Model?.Model, wanted.Model?.Effort,
-                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text) ?? wanted.Prompt.Files?[0].Name
+                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text) ?? wanted.Prompt.Files?[0].Name,
+                    wanted.Servers?.ToArray()
                 ], ct);
 
         // If this fails, the browser sends the same again and both steps are repeated without harm.
@@ -244,7 +246,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
             row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
             row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
-            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null), ct);
+            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers")), ct);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

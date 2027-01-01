@@ -12,10 +12,12 @@ namespace CloudAgent.TestHost;
 public sealed class TestSession
 {
     private readonly string _postgres;
+    private readonly IReadOnlyList<Guid>? _servers;
     private long _batch;
 
-    private TestSession(string postgres, Replica browser, Replica runner, string user, string prompt)
+    private TestSession(string postgres, Replica browser, Replica runner, string user, string prompt, IReadOnlyList<Guid>? servers)
     {
+        _servers = servers;
         FirstPrompt = new Prompt(Guid.NewGuid(), prompt);
         _postgres = postgres;
         User = user;
@@ -34,9 +36,10 @@ public sealed class TestSession
     public static string Key(Guid session) => Convert.ToHexStringLower(HMACSHA256.HashData(
         Encoding.UTF8.GetBytes(Replica.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
 
-    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello", string? user = null)
+    public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello", string? user = null,
+        IReadOnlyList<Guid>? servers = null)
     {
-        var session = new TestSession(postgres, browser, runner, user ?? $"user-{Guid.NewGuid():N}", prompt);
+        var session = new TestSession(postgres, browser, runner, user ?? $"user-{Guid.NewGuid():N}", prompt, servers);
         (await session.Browser.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options)).EnsureSuccessStatusCode();
         if (start)
             await session.StartRunnerAsync();
@@ -50,7 +53,7 @@ public sealed class TestSession
         Runner = runner.Internal(Key(Id));
     }
 
-    public NewSession New() => new(Id, "claude", FirstPrompt);
+    public NewSession New() => new(Id, "claude", FirstPrompt, Servers: _servers);
 
     public async Task<RunnerSession> StartRunnerAsync(Guid? startId = null)
     {
