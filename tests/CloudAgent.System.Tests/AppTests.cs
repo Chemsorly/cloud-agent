@@ -58,7 +58,8 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
         await Expect(page).ToHaveTitleAsync("(1) Cloud Agent");
 
         // Asleep with an open question still needs somebody.
-        await session.SqlAsync("update sessions set awake = false, runner_start = null where id = $1; select pg_notify('session', $1::text)");
+        await session.SqlAsync("update sessions set awake = false, runner_start = null where id = $1");
+        await session.SqlAsync("select pg_notify('session', $1::text)");
         await Expect(page.Locator(".list .dot")).ToHaveAttributeAsync("aria-label", "Asleep");
         await Expect(page).ToHaveTitleAsync("(1) Cloud Agent");
 
