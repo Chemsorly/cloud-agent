@@ -45,6 +45,47 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
     }
 
     [Fact]
+    public async Task The_title_says_how_many_sessions_need_you()
+    {
+        var session = await _system.NewSessionAsync("Fix the upload test");
+        var page = await OpenAsync(session.User);
+        await Expect(page.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
+        await Expect(page).ToHaveTitleAsync("Cloud Agent");
+
+        await session.BeginTurnAsync();
+        await session.SendAsync(Event(1, Ask("q1")));
+        await Expect(Rows(page, "Needs you")).ToContainTextAsync(["Should I make the test file smaller too?"]);
+        await Expect(page).ToHaveTitleAsync("(1) Cloud Agent");
+
+        // Asleep with an open question still needs somebody.
+        await session.SqlAsync("update sessions set awake = false, runner_start = null where id = $1");
+        await session.SqlAsync("select pg_notify('session', $1::text)");
+        await Expect(page.Locator(".list .dot")).ToHaveAttributeAsync("aria-label", "Asleep");
+        await Expect(page).ToHaveTitleAsync("(1) Cloud Agent");
+
+        // Answering and reading it takes the brackets away again.
+        await session.BrowserAsync(HttpMethod.Post, Routes.For(Routes.Answers, session.Id),
+            new Answer("q1", [new FieldAnswer("size", ["50"])]));
+        await session.BrowserAsync(HttpMethod.Put, Routes.For(Routes.Seen, session.Id), new Seen((await session.InfoAsync()).LastSeq));
+        await Expect(Rows(page, "Needs you")).ToHaveCountAsync(0);
+        await Expect(page).ToHaveTitleAsync("Cloud Agent");
+
+        // The session on the screen doesn't count only because it has unread news.
+        var shown = await _system.NewSessionAsync("Compare backups", session.User);
+        await shown.BeginTurnAsync();
+        await shown.SendAsync(Event(1, new AgentText("m1", "Done")), Event(1, new TurnEnded(TurnEnd.Done)));
+        await Expect(Rows(page, "Needs you")).ToContainTextAsync(["Compare backups"]);
+        await Expect(page).ToHaveTitleAsync("(1) Cloud Agent");
+
+        await page.RouteAsync($"**/api/sessions/{shown.Id}/seen", route => route.FulfillAsync(new() { Status = 500 }));
+        await page.GotoAsync($"{_system.Address}/s/{shown.Id}");
+        await Expect(Rows(page, "Earlier")).ToContainTextAsync(["Compare backups"]);
+        var unread = await shown.InfoAsync();
+        Assert.True(unread.LastSeq > unread.SeenSeq);
+        await Expect(page).ToHaveTitleAsync("Compare backups");
+    }
+
+    [Fact]
     public async Task What_was_read_on_one_device_is_not_new_on_another()
     {
         var session = await _system.NewSessionAsync("Compare backups");
