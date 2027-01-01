@@ -235,7 +235,12 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
             new PlanEntry("Check the result", PlanStatus.Pending, PlanPriority.Low)])));
         var page = await OpenAsync(session.User, $"s/{session.Id}");
         await Expect(page.Locator(".plan")).ToHaveCountAsync(1);
-        await Expect(page.Locator(".plan")).ToContainTextAsync(["Read the notes", "Done", "Change the summary", "In progress", "Check the result", "Open"]);
+        await Expect(page.Locator(".plan")).ToContainTextAsync("Read the notes");
+        await Expect(page.Locator(".plan")).ToContainTextAsync("Done");
+        await Expect(page.Locator(".plan")).ToContainTextAsync("Change the summary");
+        await Expect(page.Locator(".plan")).ToContainTextAsync("In progress");
+        await Expect(page.Locator(".plan")).ToContainTextAsync("Check the result");
+        await Expect(page.Locator(".plan")).ToContainTextAsync("Open");
 
         await session.SendAsync(Event(2, new Plan([
             new PlanEntry("Read the notes", PlanStatus.Completed),
