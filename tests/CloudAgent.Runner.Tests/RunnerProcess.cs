@@ -139,18 +139,6 @@ internal sealed class RunnerProcess : IAsyncDisposable
         set => Volatile.Write(ref _refusePictures, value ? 1 : 0);
     }
 
-    public bool RefusePicture
-    {
-        get => RefusePictures;
-        set => RefusePictures = value;
-    }
-
-    public bool RefuseFiles
-    {
-        get => RefusePictures;
-        set => RefusePictures = value;
-    }
-
     /// <summary>The next picture is answered with 503, the one after that is stored.</summary>
     public bool FailPictureOnce
     {

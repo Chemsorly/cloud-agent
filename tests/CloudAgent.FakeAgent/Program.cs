@@ -241,7 +241,8 @@ string Options() => $$"""
 void Say(string text) =>
     Update(new JsonObject
     {
-        ["sessionUpdate"] = "agent_message_chunk", ["content"] = new JsonObject { ["type"] = "text", ["text"] = text }
+        ["sessionUpdate"] = "agent_message_chunk",
+        ["content"] = new JsonObject { ["type"] = "text", ["text"] = text }
     }.ToJsonString());
 
 void Update(string update) =>
