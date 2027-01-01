@@ -125,6 +125,14 @@ internal sealed class AgentSession(
         })];
     }
 
+    /// <summary>What the agent should know about its servers stands where the descriptions of its tools are.</summary>
+    private JsonObject? Meta()
+    {
+        var texts = user.Servers.Where(s => !string.IsNullOrWhiteSpace(s.Instructions))
+            .Select(s => $"# MCP server `{s.Name}`\n\n{s.Instructions!.Trim()}").ToList();
+        return texts is [] ? null : mapping.AddToSystemPrompt(string.Join("\n\n", texts));
+    }
+
     private async Task<IReadOnlyList<FieldAnswer>?> AskAsync(Func<string, Asking> toAsking, CancellationToken ct)
     {
         var id = $"{Guid.NewGuid():N}";
@@ -148,7 +156,7 @@ internal sealed class AgentSession(
             chat.Mute(true);
             try
             {
-                _options = await client.LoadSessionAsync(_id, settings.Workspace, Servers(), ct);
+                _options = await client.LoadSessionAsync(_id, settings.Workspace, Servers(), Meta(), ct);
             }
             finally
             {
@@ -157,7 +165,7 @@ internal sealed class AgentSession(
         }
         else
         {
-            (_id, _options) = await client.NewSessionAsync(settings.Workspace, Servers(), ct);
+            (_id, _options) = await client.NewSessionAsync(settings.Workspace, Servers(), Meta(), ct);
             await File.WriteAllTextAsync(_idFile, _id, ct);
         }
         // A model that waits to be set is the truth, not the one the agent begins with.

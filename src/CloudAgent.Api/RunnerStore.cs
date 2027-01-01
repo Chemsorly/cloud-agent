@@ -32,7 +32,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
         }
         return (Outcome.Done, new RunnerSession(id, session.Agent, session.LastTurn, session.Machine,
             session.Model is { } model ? new ModelChoice(model, session.Effort) : null,
-            await settings.ForRunnerAsync(session.Connection, session.Owner, ct)));
+            await settings.ForRunnerAsync(session.Connection, session.Owner, session.Servers, ct)));
     }
 
     /// <returns><see cref="Outcome.Conflict"/> when another start of the runner has taken over.</returns>

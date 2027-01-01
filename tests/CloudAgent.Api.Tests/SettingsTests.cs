@@ -59,10 +59,72 @@ public sealed class SettingsTests(ApiFixture api)
         Assert.Equal("Bearer abc", runner.Servers.Single().Values!.Single().Value);
 
         Assert.Equal("The value of GONE is missing.", await StoreAsync(session, shown with { Variables = [new Variable("GONE")] }));
-        // The header belongs to the server it was given for.
+        // The header belongs to the server it was given for, whatever that is called.
         Assert.Equal("The value of Authorization is missing.",
-            await StoreAsync(session, shown with { Servers = [shown.Servers[0] with { Name = "other" }] }));
+            await StoreAsync(session, shown with { Servers = [shown.Servers[0] with { Name = "other", Id = Guid.NewGuid() }] }));
         Assert.Equal(2, (await ReadAsync(session)).Variables.Count);
+        shown = await ReadAsync(session);
+        Assert.Null(await StoreAsync(session, shown with { Servers = [shown.Servers[0] with { Name = "other" }] }));
+        Assert.Equal(("other", "Bearer abc"), await ServerAsync(session));
+        // A browser with the version before this one sends no ids.
+        Assert.Null(await StoreAsync(session, shown with { Servers = [shown.Servers[0] with { Name = "other", Id = null }] }));
+        Assert.Equal(("other", "Bearer abc"), await ServerAsync(session));
+
+        static async Task<(string, string?)> ServerAsync(TestSession session) =>
+            (await session.StartRunnerAsync()).Settings!.Servers.Single() is var server ? (server.Name, server.Values!.Single().Value) : default;
+    }
+
+    [Fact]
+    public async Task A_stored_secret_never_becomes_a_value_that_is_shown()
+    {
+        var session = await api.NewSessionAsync();
+        var server = new McpServer("github", McpTransport.Http, "https://example.com/mcp",
+            [new Variable("Authorization", "Bearer abc"), new Variable("X-Readonly", "true", IsPlain: true)], Guid.NewGuid());
+        Assert.Null(await StoreAsync(session, new UserSettings("", [server], [])));
+
+        var shown = (await ReadAsync(session)).Servers.Single();
+        Assert.Equal([null, "true"], shown.Values!.Select(v => v.Value));
+
+        var asPlain = shown with { Values = [shown.Values![0] with { IsPlain = true }] };
+        Assert.Equal("The value of Authorization is missing.", await StoreAsync(session, new UserSettings("", [asPlain], [])));
+        var asSecret = shown with { Values = [shown.Values[1] with { IsPlain = null, Value = null }] };
+        Assert.Null(await StoreAsync(session, new UserSettings("", [asSecret], [])));
+        Assert.Null((await ReadAsync(session)).Servers.Single().Values!.Single().Value);
+    }
+
+    [Fact]
+    public async Task A_session_gets_only_the_servers_that_were_chosen_for_it()
+    {
+        // From before there was a choice.
+        var all = await api.NewSessionAsync();
+        var (github, grafana) = (Guid.NewGuid(), Guid.NewGuid());
+        var settings = new UserSettings("",
+        [
+            new McpServer("github", McpTransport.Http, "https://example.com/mcp", [new Variable("Authorization", "Bearer abc", PassedAs: "GH_TOKEN")], github, "Be careful."),
+            new McpServer("grafana", McpTransport.Stdio, "uvx grafana", [new Variable("TOKEN", "xyz")], grafana)
+        ], [new Variable("GH_TOKEN", "of-all-sessions"), new Variable("OTHER", "o")]);
+        Assert.Null(await StoreAsync(all, settings));
+
+        async Task<TestSession> NewAsync(params Guid[] servers) =>
+            await TestSession.CreateAsync(api.Postgres, api.Replicas[0], api.Replicas[1], start: false, user: all.User, servers: servers);
+        static async Task<(string Servers, string Variables)> StartAsync(TestSession session)
+        {
+            var got = (await session.StartRunnerAsync()).Settings!;
+            return (string.Join(",", got.Servers.Select(s => s.Name)), string.Join(",", got.Variables.OrderBy(v => v.Name).Select(v => $"{v.Name}={v.Value}")));
+        }
+
+        var one = await NewAsync(github, Guid.NewGuid());
+        Assert.Equal(("github,grafana", "GH_TOKEN=abc,OTHER=o"), await StartAsync(all));
+        Assert.Equal(("github", "GH_TOKEN=abc,OTHER=o"), await StartAsync(one));
+        Assert.Equal(("grafana", "GH_TOKEN=of-all-sessions,OTHER=o"), await StartAsync(await NewAsync(grafana)));
+        Assert.Equal(("", "GH_TOKEN=of-all-sessions,OTHER=o"), await StartAsync(await NewAsync()));
+        Assert.Null((await all.InfoAsync()).Servers);
+        Assert.Equal(github, (await one.InfoAsync()).Servers![0]);
+
+        // The session knows which ones, not what they were.
+        var shown = await ReadAsync(all);
+        Assert.Null(await StoreAsync(all, shown with { Servers = [shown.Servers[0] with { Name = "gh", Values = [new Variable("Authorization", "Bearer new")] }] }));
+        Assert.Equal(("gh", "GH_TOKEN=of-all-sessions,OTHER=o"), await StartAsync(one));
     }
 
     [Theory]
@@ -73,5 +135,8 @@ public sealed class SettingsTests(ApiFixture api)
         var session = await api.NewSessionAsync();
         Assert.NotEmpty((await StoreAsync(session, new UserSettings("", [new McpServer(server, McpTransport.Http, address)],
             [new Variable(variable, "x"), new Variable("b", "x")]))) ?? "");
+        if (variable is not "A" and not "B")
+            Assert.NotEmpty((await StoreAsync(session, new UserSettings("", [new McpServer("ok", McpTransport.Http, "https://example.com",
+                [new Variable("Authorization", "x", PassedAs: variable)])], []))) ?? "");
     }
 }
