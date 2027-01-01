@@ -7,12 +7,12 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>The list, the header, and everything somebody can do in a chat.</summary>
-public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunners>
+public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<WithoutRunners>
 {
     private readonly Installation _system = fixture.System;
 
     private async Task<IPage> OpenAsync(string user, string path = "", bool phone = false, ColorScheme colors = ColorScheme.Light) =>
-        await (await Shared.Browsers).OpenAsync($"{_system.Address}/{path}", user, phone: phone, colors: colors);
+        await OpenPageAsync($"{_system.Address}/{path}", user, phone: phone, colors: colors);
 
     private static Question Ask(string id) => new(id, "Should I make the test file smaller too?",
         [new AskingField("size", "", [new Choice("50", "Yes, 50 MB"), new Choice("200", "No, keep it")], false, true)], AskingState.Open);
@@ -260,17 +260,16 @@ public sealed class AppTests(WithoutRunners fixture) : IClassFixture<WithoutRunn
 }
 
 /// <summary>What the cluster reports.</summary>
-public sealed class ClusterNoteTests(Complete fixture) : IClassFixture<Complete>
+public sealed class ClusterNoteTests(Complete fixture) : PageTests, IClassFixture<Complete>
 {
     private readonly Installation _system = fixture.System;
 
     [Fact]
     public async Task No_room_and_a_lost_machine_are_explained()
     {
-        var browsers = await Shared.Browsers;
         _system.Cluster.IsFull = true;
         var waiting = await _system.NewSessionAsync("text");
-        var page = await browsers.OpenAsync($"{_system.Address}/s/{waiting.Id}", waiting.User);
+        var page = await OpenPageAsync($"{_system.Address}/s/{waiting.Id}", waiting.User);
         await Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Can't start");
         await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("No machine has room for this session");
         await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync("It asks for 1 GB memory and 0.25 CPUs");
@@ -281,7 +280,7 @@ public sealed class ClusterNoteTests(Complete fixture) : IClassFixture<Complete>
             var session = await _system.NewSessionAsync("count 1000 50");
             await _system.UntilWrittenAsync(session, "0 1 ");
             _system.Cluster.Crash(session.Id, outOfMemory);
-            page = await browsers.OpenAsync($"{_system.Address}/s/{session.Id}", session.User);
+            page = await OpenPageAsync($"{_system.Address}/s/{session.Id}", session.User);
             await Expect(page.GetByRole(AriaRole.Note)).ToContainTextAsync(title);
             if (outOfMemory)
             {

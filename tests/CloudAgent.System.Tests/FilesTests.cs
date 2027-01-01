@@ -7,7 +7,7 @@ using static Microsoft.Playwright.Assertions;
 namespace CloudAgent.System.Tests;
 
 /// <summary>Files on their way in and out, with real runners.</summary>
-public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
+public sealed class FilesTests(Complete fixture) : PageTests, IClassFixture<Complete>
 {
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
@@ -15,7 +15,7 @@ public sealed class FilesTests(Complete fixture) : IClassFixture<Complete>
     private readonly CloudAgent.TestHost.Installation _system = fixture.System;
 
     private async Task<IPage> OpenAsync(string user, string path = "", bool phone = false) =>
-        await (await Shared.Browsers).OpenAsync($"{_system.Address}/{path}", user, phone: phone);
+        await OpenPageAsync($"{_system.Address}/{path}", user, phone: phone);
 
     /// <summary>A session that has done something and sleeps now.</summary>
     private async Task<(TestSession, string Workspace)> AsleepAsync(Action<string>? prepare = null)
