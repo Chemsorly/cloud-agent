@@ -48,7 +48,7 @@ else
                     <Actions>
                         @if (session.Problem == PodProblem.NoRoom)
                         {
-                            <button type="button" class="btn" @onclick="OpenMachine">@(session is { HasStarted: null, Machine.Architecture: not null } ? "Change memory or processor" : "Change memory")</button>
+                            <button type="button" class="btn" @onclick="OpenMachine">Change the machine</button>
                         }
                     </Actions>
                 </Note>
