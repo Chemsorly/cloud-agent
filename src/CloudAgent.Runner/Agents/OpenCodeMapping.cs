@@ -5,7 +5,8 @@ using CloudAgent.Contracts;
 namespace CloudAgent.Runner.Agents;
 
 /// <summary>OpenCode, with a configuration of the operator, or with Command Code as the provider.</summary>
-internal sealed class OpenCodeMapping : AgentMapping
+/// <param name="catalog">All models OpenCode knows, as a file from models.dev. It is in the image.</param>
+internal sealed class OpenCodeMapping(string catalog = "/opt/opencode/models.json") : AgentMapping
 {
     /// <summary>A login can be a whole configuration, with providers, models and keys. OpenCode reads it itself, and it counts more than our file.</summary>
     private const string Configuration = "OPENCODE_CONFIG_CONTENT";
@@ -28,14 +29,18 @@ internal sealed class OpenCodeMapping : AgentMapping
             // No permission prompts: the pod is the protection.
             ["permissions"] = new JsonArray(new JsonObject { ["action"] = "*", ["resource"] = "*", ["effect"] = "allow" })
         };
+        JsonObject? own = null;
         if (login.FirstOrDefault(v => v.Name == Configuration) is not { Value: { } configuration })
             AddCommandCode(settings);
-        else if (Read(configuration) is { } own)
+        else if ((own = Read(configuration)) is not null)
             AddHiddenAgents(settings, own.Text("model"), own.Text("small_model"));
         else
             // OpenCode would leave it out without a word, and go on with a free model of its own.
             settings["policies"] = new JsonArray(Use("*", "deny"));
-        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Folder(home)).FullName, "opencode.json"), settings.ToJsonString());
+        var folder = Directory.CreateDirectory(Folder(home)).FullName;
+        File.WriteAllText(Path.Combine(folder, "opencode.json"), settings.ToJsonString());
+        // The image names this file in OPENCODE_MODELS_PATH. Without it, OpenCode goes back to everything it knows, so it is always written.
+        File.WriteAllText(Path.Combine(folder, "models.json"), OnlyConfigured(own).ToJsonString());
     }
 
     /// <summary>In a configuration, everything that is named like a secret.</summary>
@@ -63,6 +68,47 @@ internal sealed class OpenCodeMapping : AgentMapping
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Of the models that OpenCode knows, only those the configuration names. Otherwise everything the providers have can be chosen, in the
+    /// app and by the agent for its subagents, and some of it costs a lot.
+    /// </summary>
+    private JsonObject OnlyConfigured(JsonObject? configuration)
+    {
+        var result = new JsonObject();
+        if (configuration is null || !File.Exists(catalog))
+            return result;
+        var named = Named(configuration, null).ToHashSet();
+        foreach (var (provider, known) in JsonNode.Parse(File.ReadAllText(catalog))!.AsObject())
+        {
+            if (known is not JsonObject || known["models"] is not JsonObject models || models.All(m => !named.Contains((provider, m.Key))))
+                continue;
+            var copy = known.DeepClone().AsObject();
+            copy["models"] = new JsonObject(models.Where(m => named.Contains((provider, m.Key))).Select(m => KeyValuePair.Create(m.Key, m.Value?.DeepClone())));
+            result[provider] = copy;
+        }
+        return result;
+    }
+
+    /// <summary>Provider and id of every model in a configuration: below its provider, and as "provider/id" wherever a model is chosen.</summary>
+    private static IEnumerable<(string Provider, string Id)> Named(JsonObject node, string? name)
+    {
+        if (name is "provider" or "providers")
+            foreach (var (provider, settings) in node)
+                foreach (var (id, model) in settings.Find("models") as JsonObject ?? [])
+                {
+                    yield return (provider, id);
+                    // The name can be one of its own, for a model with another id.
+                    if ((model.Text("modelID") ?? model.Text("id")) is { } real)
+                        yield return (provider, real);
+                }
+        foreach (var (key, value) in node)
+            if (value is JsonObject child)
+                foreach (var found in Named(child, key))
+                    yield return found;
+            else if (key is "model" or "small_model" && node.Text(key)?.Split('/', 2) is [var provider, var id])
+                yield return (provider, id.Split('#')[0]);
     }
 
     /// <summary>Without a model for them, OpenCode takes one of its own choice, for example to name a session.</summary>

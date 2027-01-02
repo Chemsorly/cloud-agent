@@ -56,8 +56,9 @@ agents:
 
 **OpenCode** takes one of these:
 
-- **A configuration of your own** in `OPENCODE_CONFIG_CONTENT`: the content of an `opencode.json` with providers, models and keys. People can choose every
-  model it offers. `model` is the one it starts with, and also the one for its work in the background, like naming a session. So always set it.
+- **A configuration of your own** in `OPENCODE_CONFIG_CONTENT`: the content of an `opencode.json` with providers, models and keys. Only the
+  models it names can be used, also when OpenCode knows more of a provider. `model` is the one it starts with, and also the one for its work in the
+  background, like naming a session. So always set it.
 - **A key of Command Code** in `COMMANDCODE_API_KEY`. Then there is only the model DeepSeek V4.1 Flash. This is also what people can add in the settings.
 
 ```json
