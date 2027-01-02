@@ -41,6 +41,14 @@ internal static class EnvironmentText
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>What the person has written about the MCP servers. Null when that is nothing.</summary>
+    public static string? ForServers(UserSettings settings)
+    {
+        var texts = settings.Servers.Where(s => !string.IsNullOrWhiteSpace(s.Instructions))
+            .Select(s => $"# MCP server `{s.Name}`\n\n{s.Instructions!.Trim()}").ToList();
+        return texts is [] ? null : string.Join("\n\n", texts);
+    }
+
     private static string Names(IEnumerable<string> names) => string.Join(", ", names.Select(n => $"`{n}`"));
 
     private static string Number(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);

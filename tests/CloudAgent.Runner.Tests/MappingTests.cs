@@ -171,7 +171,7 @@ public sealed class MappingTests
 
     [Theory]
     [InlineData("opencode/no-credits", TurnEnd.LimitReached), InlineData("claude/limit-used", TurnEnd.LimitReached)]
-    [InlineData("claude/server-busy", TurnEnd.Failed)]
+    [InlineData("opencode/quota", TurnEnd.LimitReached), InlineData("claude/server-busy", TurnEnd.Failed)]
     public void A_used_up_limit_is_not_the_same_as_a_busy_server(string file, TurnEnd expected)
     {
         foreach (var error in Messages(file).Select(m => m.GetProperty("error")))

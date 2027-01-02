@@ -339,6 +339,37 @@ public sealed class SettingsTests
         const string expected = "# MCP server `github`\n\nAsk before you push.\n\n# MCP server `grafana`\n\nOnly for reading.";
         Assert.Equal([expected, expected], texts);
     }
+
+    [Fact]
+    public async Task OpenCode_gets_one_model_and_reads_the_rules_from_files()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r =>
+        {
+            r.Agent = "opencode";
+            r.Login = [new("COMMANDCODE_API_KEY", RunnerProcess.AgentToken)];
+            r.Settings = new UserSettings("Be brief.",
+                [new McpServer("github", McpTransport.Http, "https://example.com/mcp", Instructions: "Ask before you push.")], []);
+        });
+        runner.Prompt("say hello");
+        await runner.TurnsAsync(1);
+
+        var folder = Path.Combine(runner.Drive, "home", ".config", "opencode");
+        var settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "opencode.json")))!;
+        const string model = "command-code/deepseek/deepseek-v4.1-flash";
+        Assert.Equal(model, (string?)settings["model"]);
+        Assert.Equal([("title", model), ("summary", model), ("compaction", model)],
+            settings["agents"]!.AsObject().Select(a => (a.Key, (string)a.Value!["model"]!)));
+        // Without this, it offers everything the key can pay for.
+        Assert.Equal([("*", "deny"), ("command-code", "allow")],
+            settings["policies"]!.AsArray().Select(p => ((string)p!["resource"]!, (string)p["effect"]!)));
+        var rules = settings["instructions"]!.AsArray().Select(f => File.ReadAllText((string)f!)).ToList();
+        Assert.Equal(2, rules.Count);
+        Assert.StartsWith("# Your machine", rules[0]);
+        Assert.EndsWith("# MCP server `github`\n\nAsk before you push.\n", rules[0]);
+        Assert.Equal("Be brief.", rules[1]);
+        Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(runner.Drive, "home"), "*", SearchOption.AllDirectories),
+            f => File.ReadAllText(f).Contains(RunnerProcess.AgentToken));
+    }
 }
 
 public sealed class PictureTests

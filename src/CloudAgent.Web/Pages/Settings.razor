@@ -107,6 +107,10 @@
         {
             <p class="muted">Run <code>claude setup-token</code> on a computer with a browser. It shows a token that works for a year.</p>
         }
+        else if (login.Agent == "opencode")
+        {
+            <p class="muted">A key of Command Code. OpenCode uses it for the model DeepSeek V4.1 Flash.</p>
+        }
         <p class="muted">It is stored encrypted, not shown again, and hidden in chats. Your agents can read it.</p>
         @if (_dialogProblem is not null)
         {

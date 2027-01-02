@@ -55,6 +55,15 @@ jobs:
           push: true
       # These share the build stage with the image before.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: session-opencode
+        with:
+          context: .
+          target: session-opencode
+          build-args: COMMIT=${{ github.sha }}
+          tags: ${{ env.REPOSITORY }}:cloud-agent-session-opencode-${{ github.sha }}-${{ matrix.arch }}
+          provenance: false
+          push: true
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: api
         with:
           context: .
@@ -78,7 +87,7 @@ jobs:
       - id: digests
         env:
           ARCH: ${{ matrix.arch }}
-          DIGESTS: ${{ steps.session-claude.outputs.digest }} ${{ steps.api.outputs.digest }} ${{ steps.controller.outputs.digest }}
+          DIGESTS: ${{ steps.session-claude.outputs.digest }} ${{ steps.session-opencode.outputs.digest }} ${{ steps.api.outputs.digest }} ${{ steps.controller.outputs.digest }}
         run: echo "$ARCH=$DIGESTS" >> "$GITHUB_OUTPUT"
 
   release:
@@ -103,7 +112,7 @@ jobs:
           AMD64: ${{ needs.build.outputs.amd64 }}
           ARM64: ${{ needs.build.outputs.arm64 }}
         run: |
-          images=(session-claude api controller)
+          images=(session-claude session-opencode api controller)
           read -ra amd64 <<< "$AMD64"
           read -ra arm64 <<< "$ARM64"
           joined=()

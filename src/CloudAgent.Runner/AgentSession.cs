@@ -127,12 +127,7 @@ internal sealed class AgentSession(
     }
 
     /// <summary>What the agent should know about its servers stands where the descriptions of its tools are.</summary>
-    private JsonObject? Meta()
-    {
-        var texts = user.Servers.Where(s => !string.IsNullOrWhiteSpace(s.Instructions))
-            .Select(s => $"# MCP server `{s.Name}`\n\n{s.Instructions!.Trim()}").ToList();
-        return texts is [] ? null : mapping.AddToSystemPrompt(string.Join("\n\n", texts));
-    }
+    private JsonObject? Meta() => EnvironmentText.ForServers(user) is { } text ? mapping.AddToSystemPrompt(text) : null;
 
     private async Task<IReadOnlyList<FieldAnswer>?> AskAsync(Func<string, Asking> toAsking, CancellationToken ct)
     {

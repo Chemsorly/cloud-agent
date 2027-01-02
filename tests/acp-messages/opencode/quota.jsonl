@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":3,"error":{"code":-32003,"message":"Payment required","data":{"service":"session","errorName":"provider.quota","status":402}}}

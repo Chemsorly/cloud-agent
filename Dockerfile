@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# All images: docker build --target <api|controller|session-claude> .
+# All images: docker build --target <api|controller|session-claude|session-opencode> .
 
 # Our programs are the same for every processor, so they are built once, on the processor of the build machine.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0.101 AS build
@@ -27,15 +27,22 @@ COPY --from=build /out/Controller/ ./
 # Sessions run the image that was built together with this one, so runner and API always match.
 ARG COMMIT=local
 ARG REPOSITORY=docker.io/chemsorly/cloud-agent
-ENV DOTNET_EnableDiagnostics=0 Agents__claude__Image=$REPOSITORY:cloud-agent-session-claude-$COMMIT
+ENV DOTNET_EnableDiagnostics=0 \
+    Agents__claude__Image=$REPOSITORY:cloud-agent-session-claude-$COMMIT \
+    Agents__opencode__Image=$REPOSITORY:cloud-agent-session-opencode-$COMMIT
 ENTRYPOINT ["dotnet", "CloudAgent.Controller.dll"]
 
-# The agent, with the checksum its project publishes. Only the one for the processor of the image is loaded.
+# The agents, with the checksums their projects publish. Only the one for the processor of the image is loaded.
 FROM scratch AS claude-amd64
 ADD --unpack=true --checksum=sha256:2822464cf5d98510b2e46c8dee2586e0947236dc78f5e28d3cd47ea698a2327f https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-x64.tar.gz /
 FROM scratch AS claude-arm64
 ADD --unpack=true --checksum=sha256:f6df703241e91656c9283fe3acfed5fcbd9137d419cf3e939e3f500356915972 https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-arm64.tar.gz /
 FROM claude-$TARGETARCH AS claude
+FROM scratch AS opencode-amd64
+ADD --unpack=true --checksum=sha256:da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60 https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-x64.tar.gz /
+FROM scratch AS opencode-arm64
+ADD --unpack=true --checksum=sha256:15ed34ebf68256a86b808ccbd99d32e9ab654186487c06d8199acb662edb498a https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-arm64.tar.gz /
+FROM opencode-$TARGETARCH AS opencode
 
 # What every session has. All of it belongs to root, so the agent can't change it.
 FROM ubuntu:26.04 AS session
@@ -65,4 +72,9 @@ ENV AGENT_COMMAND=/opt/claude-agent-acp/claude-agent-acp \
     DISABLE_UPDATES=1 \
     DISABLE_AUTOUPDATER=1
 # The last layer: an update of ours loads only this one.
+COPY --from=build /out/Runner/ /opt/cloud-agent/runner/
+
+FROM session AS session-opencode
+COPY --from=opencode --chown=0:0 / /opt/opencode/
+ENV AGENT_COMMAND="/opt/opencode/opencode acp"
 COPY --from=build /out/Runner/ /opt/cloud-agent/runner/

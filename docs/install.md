@@ -8,6 +8,7 @@
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
 - **A login for the agent.** For Claude: a token of a subscription from `claude setup-token`, or an API key. It can be one for the installation, or
   everybody adds their own, see [Logins for the agent](#logins-for-the-agent).
+  OpenCode can be added, with an API key of Command Code.
 
 Nodes can be x86 or ARM.
 
@@ -27,6 +28,7 @@ kubectl label namespace cloud-agent pod-security.kubernetes.io/enforce=baseline
 |---|---|---|
 | `cloud-agent-database` | `username`, `password` | |
 | `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Only for a login of the installation. Every key becomes a variable of the agent |
+| `cloud-agent-opencode` | `COMMANDCODE_API_KEY` | The same for OpenCode |
 
 Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
 
@@ -41,6 +43,18 @@ kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAU
   `kubectl -n cloud-agent rollout restart deployment/cloud-agent-api`.
 - **Everybody** can add their own in the settings. It is stored encrypted, and counts more than the one of the installation.
 - Without any, the app says that a login is missing, and starts no session.
+
+**More than one agent.** Claude is there by itself. Each other one is added in the values, also without a login of the installation. People then choose the
+agent of a session when they start it:
+
+```yaml
+agents:
+  opencode:
+    loginSecret: cloud-agent-opencode # or "" when everybody adds their own
+  # claude: null                      # takes Claude away
+```
+
+OpenCode uses Command Code with the model DeepSeek V4.1 Flash, also for its work in the background. It offers no other model.
 
 A session gets a change at its next start. When a login is used up, the session stops and says so. It never changes to another one by itself.
 
@@ -174,7 +188,7 @@ docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.7 verify \
   docker.io/chemsorly/cloud-agent:cloud-agent-api-latest
 ```
 
-The same for `cloud-agent-controller-latest` and `cloud-agent-session-claude-latest`. A version is signed with its tag: for
+The same for `cloud-agent-controller-latest`, `cloud-agent-session-claude-latest` and `cloud-agent-session-opencode-latest`. A version is signed with its tag: for
 `cloud-agent-api-1.2.3`, put `refs/tags/v1.2.3` in place of `refs/heads/main`.
 
 ## Backup and recovery
