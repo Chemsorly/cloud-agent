@@ -39,9 +39,9 @@ public sealed class StorageTests(Wanted fixture) : PageTests, IClassFixture<Want
         var folder = Path.Combine(drive, "sessions", $"{id}");
         Assert.False(_system.Cluster.HasDrive(id));
         // It is awake a moment before its agent has started.
-        var messages = "";
+        var (log, messages) = (Path.Combine(folder, ".cloud-agent", "acp.jsonl"), "");
         await Steps.UntilAsync(async () =>
-            (messages = await File.ReadAllTextAsync(Path.Combine(folder, ".cloud-agent", "acp.jsonl"))).Contains("session/"));
+            File.Exists(log) && (messages = await File.ReadAllTextAsync(log)).Contains("session/"));
         Assert.Contains("session/new", messages);
         Assert.DoesNotContain("session/load", messages);
         Assert.Contains("files of an earlier session",
