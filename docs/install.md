@@ -5,6 +5,8 @@
 - **Kubernetes** with a network plugin that enforces network policies. Without that, sessions can reach your private network.
 - **Postgres** 18 or 19, with a database of its own. Older versions are not tested. Not through a pooler in transaction mode: the API listens for news.
 - **Storage** that every node can reach, best one that can grow volumes. With local storage a session stays on one node, and is lost with it.
+  If it can do `ReadWriteMany`, `sessions.drive.sharingAllowed` lets people make drives that several sessions use at the same time. Nobody checks it for you:
+  on storage that can't, such a session doesn't start.
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
 - **A login for the agent.** For Claude: a token of a subscription from `claude setup-token`, or an API key. It can be one for the installation, or
   everybody adds their own, see [Logins for the agent](#logins-for-the-agent).
@@ -216,7 +218,7 @@ The same for `cloud-agent-controller-latest`, `cloud-agent-session-claude-latest
 | What | What is in it |
 |---|---|
 | The database | Chats, the list of sessions, settings. Variables, tokens and logins in it are encrypted |
-| The drives, one per session | The files, and the memory of the agent: without it, it doesn't know what was said |
+| The drives | The files, and the memory of the agent: without it, it doesn't know what was said. Each new session gets one, or goes on with an older one |
 | The master key | Opens what is encrypted in the database |
 
 Back up the database and the drives with the tools of your database and your storage, to a place **outside of the cluster**, and keep a copy of the
@@ -243,6 +245,9 @@ metadata:
   labels: { app.kubernetes.io/name: cloud-agent-session, cloud-agent/session: <id> }
 ```
 
+The id is the one of the session the drive was made for. That one may be deleted by now: the column `storage` of the table `sessions` says which
+drive each session has.
+
 The drives have to be there before the chart: a session that was awake starts at once, and gets a new, empty drive under the same name.
 
 ### When only one thing is lost
@@ -251,7 +256,7 @@ The drives have to be there before the chart: a session that was awake starts at
   them any more. To get files out of one, start a pod that runs as user 1000 and mounts the claim. Nothing but the files in it says whose it is.
 - **The database, with an older copy:** sessions go on where the copy ends, and the agent still knows more than the chat shows. Sessions that
   were made later are missing, their drives stay. Sessions that were deleted later are in the list again, with an empty drive.
-- **A drive:** the chat is still there. With the next message, the session gets an empty drive, and the agent doesn't know the chat.
+- **A drive:** the chats of its sessions are still there. With the next message, they get an empty drive, and the agents don't know the chats.
 - **The master key:** if there is a copy, put it back. Without one, everybody signs in again and enters variables, tokens and logins again. As
   long as the old values are in the database, sessions and the settings page don't work. This removes them, and the old keys of the sessions. What is
   running is interrupted. **It also deletes the instructions and the MCP servers of everybody:**

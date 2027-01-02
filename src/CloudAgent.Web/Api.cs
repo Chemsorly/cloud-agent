@@ -40,11 +40,35 @@ public sealed class Api(HttpClient http, AppVersion version, SignIn signIn)
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task DeleteAsync(Guid session)
+    /// <param name="withFiles">They stay all the same when another session works with them.</param>
+    public async Task DeleteAsync(Guid session, bool withFiles)
     {
-        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.Session, session), null);
+        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.Session, session) + (withFiles ? "?files=true" : ""), null);
         if (response.StatusCode != HttpStatusCode.NotFound)
             response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<IReadOnlyList<StorageInfo>> ReadStoragesAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, Routes.Storages, null);
+        return (await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<StorageList>(ContractJson.Options))!.Storages;
+    }
+
+    public async Task RenameStorageAsync(Guid storage, string name)
+    {
+        using var response = await SendAsync(HttpMethod.Put, Routes.For(Routes.StorageName, storage), new NewName(name));
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <returns>False when a session works with it.</returns>
+    public async Task<bool> DeleteStorageAsync(Guid storage)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, Routes.For(Routes.Storage, storage), null);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            return false;
+        if (response.StatusCode != HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
+        return true;
     }
 
     /// <returns>A text when it isn't possible.</returns>

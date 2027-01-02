@@ -33,6 +33,8 @@ internal static class EnvironmentText
             "- The person has no terminal here, so commands like `/model` or `/config` mean nothing to them. Model, effort and machine are changed "
             + "in the app around this chat."
         };
+        if (runner.Folder != runner.Drive)
+            lines.Add($"- You work with the files of an earlier session. What else is in `{runner.Drive}` belongs to other sessions, leave it alone.");
         if (settings.Variables.Count > 0)
             lines.Add($"- Environment variables the person has set for you: {Names(settings.Variables.Select(v => v.Name))}. "
                 + "Use them by name and never print their values.");

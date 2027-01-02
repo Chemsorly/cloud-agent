@@ -7,7 +7,8 @@ goes away and the drive stays. The next message starts a new pod, and the agent 
 
 - **Nothing runs on your device.** The work goes on without a browser. Every device shows the same chat, also in the middle of an answer.
 - **The list shows what needs you:** questions, results you haven't seen, and sessions that can't start.
-- **Files:** attach some, look through those of a session, and download them.
+- **Files:** attach some, look through those of a session, and download them. They can outlive their session, and a new one can go on with
+  them, for example when a chat has gone wrong.
 - **Each session has its own machine:** CPU, memory, drive and processor type.
 - **Your instructions and variables** are in every session. With a token in `GH_TOKEN`, `git` can use GitHub.
 - **MCP servers:** set up once with their tokens and what the agent should know about them, chosen for each session.

@@ -16,6 +16,7 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
     {
         await LetIdleSessionsSleepAsync(report, ct);
         await RestartAsync(ct);
+        await PassStoragesOnAsync(ct);
         await ForgetAsync(report, ct);
 
         // Without a lock first: most of the time nothing has changed.
@@ -30,8 +31,37 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         var sessions = await ReadAsync(ct);
         Metrics.Report(sessions.Where(s => s.State != WantedState.Deleted)
             .Select(s => s.State == WantedState.Asleep ? "asleep" : s.PodState == PodState.CantStart ? "cant_start" : "awake"));
-        return new ControllerPlan([.. sessions.Select(s => new WantedSession(
-            s.Id, s.State, s.Agent, s.Machine, s.State == WantedState.Awake ? keys.For(s.Id) : null))]);
+        return new ControllerPlan(await PlanAsync(report, sessions, ct));
+    }
+
+    private async Task<List<WantedSession>> PlanAsync(ControllerReport report, List<Known> sessions, CancellationToken ct)
+    {
+        var withPod = report.Sessions.Where(s => s.Pod != PodState.None).Select(s => s.SessionId).ToHashSet();
+        var byStorage = sessions.ToLookup(s => s.Storage);
+        WantedState StateFor(Known session) => session.State switch
+        {
+            // The drive has to outlive every pod that uses it.
+            WantedState.Deleted when session is not { HasOwnStorage: true, IsStorageDeleted: true } || byStorage[session.Storage].Count() > 1 =>
+                WantedState.Asleep,
+            WantedState.Awake when !session.IsShared && (session.Holder != session.Id
+                || byStorage[session.Storage].Any(other => other.Id != session.Id && withPod.Contains(other.Id))) => WantedState.Asleep,
+            // The Controller is older than this, and would start it with an empty drive. It is replaced soon.
+            WantedState.Awake when !session.HasOwnStorage && report.TakesStorage != true => WantedState.Unknown,
+            var state => state
+        };
+
+        var plan = sessions.Select(s => (Session: s, State: StateFor(s))).Select(s => new WantedSession(
+            s.Session.Id, s.State, s.Session.Agent, s.Session.Machine, s.State == WantedState.Awake ? keys.For(s.Session.Id) : null,
+            s.Session.Storage, s.Session.IsShared ? true : null)).ToList();
+
+        // Storages without a session any more. Only the id counts.
+        await using var connection = await database.OpenConnectionAsync(ct);
+        plan.AddRange(await connection.QueryAsync(
+            """
+            select id from storages where deleted_at is not null
+                and not exists (select from sessions where storage = storages.id or id = storages.id)
+            """, [], r => new WantedSession(r.GetGuid(0), WantedState.Deleted, "", settings.DefaultMachine, null, r.GetGuid(0)), ct));
+        return plan;
     }
 
     /// <summary>
@@ -48,11 +78,13 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
             with slept as (
                 update sessions set awake = false, runner_start = null
                 where awake and (open_turn is null or cardinality(open_askings) > 0)
-                    and last_activity < now() - case when id = any($1) then $3 else $2 end
+                    and last_activity < now() - least(case when id = any($1) then $3 else $2 end, case when exists (
+                        select from storages join sessions as waiting on waiting.storage = storages.id
+                        where holder = sessions.id and not shared and waiting.id <> sessions.id and waiting.awake) then $4 end)
                     and not exists (select from inbox where session = sessions.id and state = 'waiting' and kind = 'Prompt')
                 returning id)
             select pg_notify('session', id::text) from slept
-            """, [outdated, settings.IdleTime, settings.IdleTimeOutdated], ct);
+            """, [outdated, settings.IdleTime, settings.IdleTimeOutdated, settings.IdleTimeWanted], ct);
     }
 
     /// <summary>The turn that was running with the old machine is over.</summary>
@@ -68,15 +100,46 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
     }
 
     /// <summary>
+    /// When the session that has a storage is asleep, the one that has waited longest gets it. Nobody is thrown out: if the one that has it
+    /// hangs, people stop or delete it.
+    /// </summary>
+    private async Task PassStoragesOnAsync(CancellationToken ct)
+    {
+        const string condition =
+            """
+            not shared and exists (select from sessions where storage = storages.id and awake)
+                and not exists (select from sessions where id = storages.holder and awake)
+            """;
+        await using var connection = await database.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        // First the lock, then another look: the one that has it may have woken up, and its runner may just be starting.
+        var free = await connection.QueryAsync($"select id from storages where {condition} for update", [], r => r.GetGuid(0), ct);
+        if (free is [])
+            return;
+        await connection.ExecuteAsync(
+            $"""
+             with passed as (
+                 update storages set holder = (select id from sessions where storage = storages.id and awake order by woken_at nulls first, id limit 1)
+                 where id = any($1) and {condition} returning holder)
+             select pg_notify('session', holder::text) from passed
+             """, [free.ToArray()], ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
     /// The last step of a deletion. Not at once: another Controller that is just being replaced may have started a pod that isn't
     /// in this report yet.
     /// </summary>
     private async Task ForgetAsync(ControllerReport report, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
+        await connection.ExecuteAsync("delete from sessions where deleted_at < now() - $1::interval and not id = any($2)",
+            [DeletionPause, report.Sessions.Where(s => s.Pod != PodState.None).Select(s => s.SessionId).ToArray()], ct);
         await connection.ExecuteAsync(
-            "delete from sessions where deleted_at < now() - $1::interval and not id = any($2)",
-            [DeletionPause, report.Sessions.Select(s => s.SessionId).ToArray()], ct);
+            """
+            delete from storages where deleted_at < now() - $1::interval and not id = any($2)
+                and not exists (select from sessions where storage = storages.id)
+            """, [DeletionPause, report.Sessions.Select(s => s.SessionId).ToArray()], ct);
     }
 
     private static bool IsNews(Known known, SeenSession now) =>
@@ -122,13 +185,14 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
         await using var connection = await database.OpenConnectionAsync(ct);
         return await connection.QueryAsync(
             """
-            select id, agent, machine, awake, restart, deleted_at, runner_start, runner_url, pod_state, pod_problem, pod_detail, memory_out_at
-            from sessions
+            select sessions.*, storages.size_gi as storage_size, storages.root as storage_root, holder, shared, storages.deleted_at as storage_deleted_at
+            from sessions join storages on storages.id = storage
             """, [], row => new Known(
-                row.Get<Guid>("id"), row.Get<string>("agent")!, row.Json<Machine>("machine"), StateOf(row),
+                row.Get<Guid>("id"), row.Get<string>("agent")!, LockedSession.MachineOf(row), StateOf(row),
                 row.Get<Guid?>("runner_start") is not null, row.Get<string>("restart") is not null, row.Get<string>("runner_url"),
                 Enum.Parse<PodState>(row.Get<string>("pod_state")!), row.Get<string>("pod_problem"), row.Get<string>("pod_detail"),
-                row.Get<DateTimeOffset?>("memory_out_at")), ct);
+                row.Get<DateTimeOffset?>("memory_out_at"), row.Get<Guid>("storage"), row.Get<Guid>("holder"),
+                row.Get<bool>("shared"), row.Get<DateTimeOffset?>("storage_deleted_at") is not null), ct);
     }
 
     /// <summary>For a restart the pod only has to go. When it is gone, the session wants to be awake again.</summary>
@@ -144,5 +208,8 @@ internal sealed class ControllerStore(NpgsqlDataSource database, SessionKeys key
 
     private sealed record Known(
         Guid Id, string Agent, Machine Machine, WantedState State, bool HasRunner, bool IsRestarting, string? Url, PodState PodState, string? Problem,
-        string? Detail, DateTimeOffset? MemoryOutAt);
+        string? Detail, DateTimeOffset? MemoryOutAt, Guid Storage, Guid Holder, bool IsShared, bool IsStorageDeleted)
+    {
+        public bool HasOwnStorage => Id == Storage;
+    }
 }

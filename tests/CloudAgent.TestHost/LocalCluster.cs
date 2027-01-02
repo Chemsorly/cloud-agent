@@ -29,8 +29,13 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
 
     public IEnumerable<string> Output => _output;
 
-    /// <summary>The folder that is the drive of this session.</summary>
-    public string DriveOf(Guid session) => _drives[session];
+    /// <summary>The folder that is the drive with this id.</summary>
+    public string DriveOf(Guid storage) => _drives[storage];
+
+    public bool HasDrive(Guid storage) => _drives.ContainsKey(storage);
+
+    /// <summary>Two pods at the same drive at the same moment. Must stay empty.</summary>
+    public ConcurrentQueue<string> Collisions { get; } = new();
 
     public async Task<IReadOnlyList<ClusterSession>> ListAsync(CancellationToken ct)
     {
@@ -50,9 +55,14 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
 
     public Task CreatePodAsync(WantedSession session, CancellationToken ct)
     {
-        var drive = _drives.GetOrAdd(session.SessionId, _ => Directory.CreateTempSubdirectory("drive-").FullName);
-        _pods[session.SessionId] = new LocalPod(session.Machine, IsFull ? null : Interlocked.Increment(ref _lastPort),
-            port => RunnerProgram.Start(session.SessionId, api(), session.RunnerKey!, drive, port, _output.Enqueue));
+        var storage = session.Storage!.Value;
+        foreach (var (id, other) in _pods)
+            if (id != session.SessionId && other.Storage == storage && session.SharedStorage != true)
+                Collisions.Enqueue($"{session.SessionId} and {id} at {storage}");
+        var drive = _drives.GetOrAdd(storage, _ => Directory.CreateTempSubdirectory("drive-").FullName);
+        _pods[session.SessionId] = new LocalPod(storage, session.Machine, IsFull ? null : Interlocked.Increment(ref _lastPort),
+            port => RunnerProgram.Start(session.SessionId, api(), session.RunnerKey!, drive, port, _output.Enqueue,
+                isGuest: storage != session.SessionId));
         Created.AddOrUpdate(session.SessionId, 1, (_, count) => count + 1);
         return Task.CompletedTask;
     }
@@ -66,9 +76,9 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    public Task DeleteDriveAsync(Guid session, CancellationToken ct)
+    public Task DeleteDriveAsync(Guid storage, CancellationToken ct)
     {
-        if (_drives.TryRemove(session, out var drive))
+        if (_drives.TryRemove(storage, out var drive))
             Directory.Delete(drive, recursive: true);
         return Task.CompletedTask;
     }
@@ -87,8 +97,8 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
     {
         foreach (var session in _pods.Keys)
             Lose(session);
-        foreach (var session in _drives.Keys)
-            await DeleteDriveAsync(session, CancellationToken.None);
+        foreach (var storage in _drives.Keys)
+            await DeleteDriveAsync(storage, CancellationToken.None);
     }
 
     private sealed class LocalPod
@@ -100,12 +110,13 @@ public sealed class LocalCluster(Func<string> api) : ICluster, IAsyncDisposable
         private bool _isEnding;
 
         /// <param name="port">Null when there is no room.</param>
-        public LocalPod(Machine machine, int? port, Func<int, Process> start)
+        public LocalPod(Guid storage, Machine machine, int? port, Func<int, Process> start)
         {
-            (Machine, _port, _start) = (machine, port, start);
+            (Storage, Machine, _port, _start) = (storage, machine, port, start);
             StartProcess();
         }
 
+        public Guid Storage { get; }
         public Machine Machine { get; }
         public DateTimeOffset? OutOfMemoryAt { get; private set; }
         public string? Address => $"http://localhost:{_port}";

@@ -8,7 +8,8 @@ internal static class RunnerProgram
     /// <summary>The login of the installation.</summary>
     public const string AgentToken = "token-of-the-agent-0123456789";
 
-    public static Process Start(Guid session, string api, string key, string drive, int port, Action<string> output)
+    /// <param name="isGuest">The drive was made for another session.</param>
+    public static Process Start(Guid session, string api, string key, string drive, int port, Action<string> output, bool isGuest = false)
     {
         var runner = Path.Combine(AppContext.BaseDirectory, "cloud-agent-runner.dll");
         // A normal user. Root could read everything anyway.
@@ -27,6 +28,8 @@ internal static class RunnerProgram
                      ["DOTNET_EnableDiagnostics"] = "0"
                  })
             info.Environment[name] = value;
+        if (isGuest)
+            info.Environment["SESSION_FOLDER"] = Path.Combine(drive, "sessions", $"{session}");
         var process = Process.Start(info)!;
         process.OutputDataReceived += (_, e) => output(e.Data ?? "");
         process.ErrorDataReceived += (_, e) => output(e.Data ?? "");

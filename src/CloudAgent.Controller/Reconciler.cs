@@ -34,7 +34,7 @@ public sealed class Reconciler(ICluster cluster, ApiClient api, Machine limit, I
                 Pod = PodState.CantStart, Problem = PodProblem.Other, Detail = f.Value
             }).ToList();
         var report = there.Values.Select(s => s.Seen).ExceptBy(failed.Select(f => f.SessionId), s => s.SessionId).Concat(failed);
-        var plan = await api.CompareAsync(new ControllerReport([.. report]), ct);
+        var plan = await api.CompareAsync(new ControllerReport([.. report], TakesStorage: true), ct);
 
         foreach (var gone in _failures.Keys.Except(plan.Sessions.Select(s => s.SessionId)).ToList())
             _failures.Remove(gone);
@@ -60,6 +60,10 @@ public sealed class Reconciler(ICluster cluster, ApiClient api, Machine limit, I
         var pod = there?.Seen.Pod ?? PodState.None;
         switch (wanted.State)
         {
+            // From an API that is older than this. It doesn't know that the drive may be another one, and is replaced soon.
+            case WantedState.Awake when wanted.Storage is null:
+                break;
+
             case WantedState.Awake when pod == PodState.None:
                 Check(wanted.Machine);
                 logger.LogInformation("Session {Session} wakes up", wanted.SessionId);
@@ -76,7 +80,7 @@ public sealed class Reconciler(ICluster cluster, ApiClient api, Machine limit, I
                 break;
 
             case WantedState.Deleted when pod == PodState.None && there is not null:
-                logger.LogInformation("The drive of session {Session} is deleted", wanted.SessionId);
+                logger.LogInformation("The drive {Storage} is deleted", wanted.SessionId);
                 await cluster.DeleteDriveAsync(wanted.SessionId, ct);
                 break;
         }

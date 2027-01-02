@@ -83,12 +83,17 @@ public sealed class Cluster
     public async Task<string> SqlAsync(string sql) => (await KubectlAsync(
         "exec", "deployment/postgres", "--", "psql", "-U", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql)).Trim();
 
-    public async Task<string> NewSessionAsync(string prompt, bool root = false, string? agent = null)
+    /// <param name="storage">The files of an older session.</param>
+    public async Task<string> NewSessionAsync(string prompt, bool root = false, string? agent = null, string? storage = null, bool isShared = false)
     {
         var session = $"{Guid.NewGuid():D}";
+        if (storage is null)
+            await SqlAsync($"""
+                insert into storages (id, owner, size_gi, root, holder, shared) values ('{session}', 'somebody', 1, {root}, '{session}', {isShared})
+                """);
         await SqlAsync($$$"""
-            insert into sessions (id, owner, agent, machine, awake) values ('{{{session}}}', 'somebody', '{{{agent ?? "claude"}}}',
-            '{"cpuRequest":0.05,"cpuLimit":2,"memoryRequestMi":64,"memoryLimitMi":512,"driveGi":1,"root":{{{(root ? "true" : "false")}}}}', true)
+            insert into sessions (id, owner, agent, machine, awake, storage) values ('{{{session}}}', 'somebody', '{{{agent ?? "claude"}}}',
+            '{"cpuRequest":0.05,"cpuLimit":2,"memoryRequestMi":64,"memoryLimitMi":512,"driveGi":1,"root":false}', true, '{{{storage ?? session}}}')
             """);
         await PromptAsync(session, prompt);
         return session;

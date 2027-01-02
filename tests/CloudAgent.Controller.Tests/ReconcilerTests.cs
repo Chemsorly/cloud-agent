@@ -30,7 +30,7 @@ public sealed class ReconcilerTests : HttpMessageHandler, ICluster
         _there.Clear();
         if (pod is { } state)
             _there.Add(new ClusterSession(new SeenSession(_session, state, HasDrive: true, Problem: problem), Small));
-        _wanted = wanted is { } want ? new WantedSession(_session, want, "claude", machine ?? Small, "key") : null;
+        _wanted = wanted is { } want ? new WantedSession(_session, want, "claude", machine ?? Small, "key", _session) : null;
         await _reconciler.RunOnceAsync(default);
         return _calls;
     }
@@ -57,6 +57,16 @@ public sealed class ReconcilerTests : HttpMessageHandler, ICluster
     [InlineData(null, PodState.None, null)]
     public async Task Makes_the_cluster_match(WantedState? wanted, PodState? pod, string? expected) =>
         Assert.Equal(expected is null ? [] : [expected], await RunAsync(wanted, pod));
+
+    [Fact]
+    public async Task Without_a_word_about_the_storage_nothing_is_started()
+    {
+        _there.Clear();
+        _wanted = new WantedSession(_session, WantedState.Awake, "claude", Small, "key");
+        await _reconciler.RunOnceAsync(default);
+        Assert.Empty(_calls);
+        Assert.True(_report!.TakesStorage);
+    }
 
     [Fact]
     public async Task A_pod_without_room_is_replaced_when_the_session_got_other_values()

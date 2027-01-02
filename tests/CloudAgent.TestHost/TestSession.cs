@@ -14,11 +14,14 @@ public sealed class TestSession
 {
     private readonly string _postgres;
     private readonly IReadOnlyList<Guid>? _servers;
+    private readonly Guid? _storage;
+    private readonly bool _isShared;
     private long _batch;
 
-    private TestSession(string postgres, Replica browser, Replica runner, string user, string prompt, IReadOnlyList<Guid>? servers)
+    private TestSession(string postgres, Replica browser, Replica runner, string user, string prompt, IReadOnlyList<Guid>? servers,
+        Guid? storage, bool isShared)
     {
-        _servers = servers;
+        (_servers, _storage, _isShared) = (servers, storage, isShared);
         FirstPrompt = new Prompt(Guid.NewGuid(), prompt);
         _postgres = postgres;
         User = user;
@@ -38,9 +41,9 @@ public sealed class TestSession
         Encoding.UTF8.GetBytes(Replica.MasterKey), Encoding.UTF8.GetBytes($"session {session:D}")));
 
     public static async Task<TestSession> CreateAsync(string postgres, Replica browser, Replica runner, bool start = true, string prompt = "Hello", string? user = null,
-        IReadOnlyList<Guid>? servers = null)
+        IReadOnlyList<Guid>? servers = null, Guid? storage = null, bool isShared = false)
     {
-        var session = new TestSession(postgres, browser, runner, user ?? $"user-{Guid.NewGuid():N}", prompt, servers);
+        var session = new TestSession(postgres, browser, runner, user ?? $"user-{Guid.NewGuid():N}", prompt, servers, storage, isShared);
         (await session.Browser.PostAsJsonAsync(Routes.Sessions, session.New(), ContractJson.Options)).EnsureSuccessStatusCode();
         if (start)
             await session.StartRunnerAsync();
@@ -54,7 +57,7 @@ public sealed class TestSession
         Runner = runner.Internal(Key(Id));
     }
 
-    public NewSession New() => new(Id, "claude", FirstPrompt, Servers: _servers);
+    public NewSession New() => new(Id, "claude", FirstPrompt, Servers: _servers, Storage: _storage, SharedStorage: _isShared ? true : null);
 
     /// <param name="takesLogin">Null for a runner from before the API gave it the login.</param>
     public async Task<RunnerSession> StartRunnerAsync(Guid? startId = null, bool? takesLogin = true)
@@ -92,6 +95,10 @@ public sealed class TestSession
     /// <summary>All of this user.</summary>
     public async Task<IReadOnlyList<SessionInfo>> SessionsAsync() =>
         (await Browser.GetFromJsonAsync<SessionList>(Routes.Sessions, ContractJson.Options))!.Sessions;
+
+    /// <summary>All of this user.</summary>
+    public async Task<IReadOnlyList<StorageInfo>> StoragesAsync() =>
+        (await Browser.GetFromJsonAsync<StorageList>(Routes.Storages, ContractJson.Options))!.Storages;
 
     public async Task<SessionInfo> InfoAsync() => (await SessionsAsync()).Single(s => s.Id == Id);
 

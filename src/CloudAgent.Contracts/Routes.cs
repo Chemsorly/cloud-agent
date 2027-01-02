@@ -49,7 +49,10 @@ public static partial class Routes
     /// <summary>GET, server-sent events: a <see cref="SessionListPart"/> with every change. An empty one is a sign of life.</summary>
     public const string SessionsStream = "/api/sessions/stream";
 
-    /// <summary>DELETE: the pod, the drive, the chat, everything.</summary>
+    /// <summary>
+    /// DELETE: the pod and the chat. The files stay as a <see cref="StorageInfo"/>, with <c>?files=true</c> they go too, unless another
+    /// session works with them.
+    /// </summary>
     public const string Session = "/api/sessions/{session}";
 
     /// <summary>PUT <see cref="NewName"/>. The agent's names don't count any more after that.</summary>
@@ -60,6 +63,15 @@ public static partial class Routes
 
     /// <summary>PUT <see cref="Contracts.Seen"/>. Counts for all devices.</summary>
     public const string Seen = "/api/sessions/{session}/seen";
+
+    /// <summary>GET: <see cref="StorageList"/>.</summary>
+    public const string Storages = "/api/storages";
+
+    /// <summary>DELETE: the files are gone for good. 409 as long as a session works with them.</summary>
+    public const string Storage = "/api/storages/{storage}";
+
+    /// <summary>PUT <see cref="NewName"/>.</summary>
+    public const string StorageName = "/api/storages/{storage}/name";
 
     /// <summary>
     /// GET, server-sent events: a <see cref="StreamPart"/> with everything after <c>?after=N</c>, then one with every change.

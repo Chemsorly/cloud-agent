@@ -3,16 +3,19 @@ using System.Runtime.InteropServices;
 namespace CloudAgent.Runner;
 
 /// <summary>What the pod tells the runner, in environment variables.</summary>
-internal sealed record RunnerSettings(Guid Session, Uri Api, string Key, string Agent, string Drive, int Port)
+/// <param name="Folder">
+/// For everything of this session except the workspace. The drive itself, or a folder on it when the drive was made for another session.
+/// </param>
+internal sealed record RunnerSettings(Guid Session, Uri Api, string Key, string Agent, string Drive, string Folder, int Port)
 {
     private const int PrSetDumpable = 4;
 
-    public string Home => Path.Combine(Drive, "home");
+    public string Home => Path.Combine(Folder, "home");
     public string Workspace => Path.Combine(Drive, "workspace");
     public string Uploads => Path.Combine(Own, "uploads");
 
     /// <summary>Our own files. The agent could change them, so nothing here may matter for security.</summary>
-    public string Own => Path.Combine(Drive, ".cloud-agent");
+    public string Own => Path.Combine(Folder, ".cloud-agent");
 
     /// <summary>
     /// Reads the settings and takes the key away from everything the agent starts: those processes run as the same user. Has to
@@ -20,9 +23,10 @@ internal sealed record RunnerSettings(Guid Session, Uri Api, string Key, string 
     /// </summary>
     public static RunnerSettings TakeFromEnvironment()
     {
+        var drive = Environment.GetEnvironmentVariable("DRIVE") ?? "/drive";
         var settings = new RunnerSettings(
             Guid.Parse(Get("SESSION_ID")), new Uri(Get("API_URL")), Get("RUNNER_KEY"), Get("AGENT_COMMAND"),
-            Environment.GetEnvironmentVariable("DRIVE") ?? "/drive",
+            drive, Environment.GetEnvironmentVariable("SESSION_FOLDER") ?? drive,
             int.Parse(Environment.GetEnvironmentVariable("RUNNER_PORT") ?? "8090"));
 
         // .NET has a copy of the environment, and native code the original. Both lose the key.

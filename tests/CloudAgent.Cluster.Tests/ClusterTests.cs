@@ -22,6 +22,63 @@ public sealed class SleepTests
     }
 }
 
+public sealed class StorageTests
+{
+    [Fact]
+    public async Task Two_sessions_work_on_one_drive_at_the_same_time_when_it_can_do_that()
+    {
+        var cluster = await Cluster.Shared;
+        // The storage of k3s can't do it, so there is a drive that waits for somebody who asks for it.
+        await cluster.RunAsync("sh", "-c", """
+            mkdir -p /tmp/shared && chown 1000:1000 /tmp/shared && kubectl apply -f - <<'EOF'
+            { "apiVersion": "v1", "kind": "PersistentVolume", "metadata": { "name": "shared" }, "spec": { "capacity": { "storage": "1Gi" },
+              "accessModes": ["ReadWriteMany"], "storageClassName": "local-path", "hostPath": { "path": "/tmp/shared" } } }
+            EOF
+            """);
+        var first = await cluster.NewSessionAsync("count 2000 50", isShared: true);
+        await cluster.UntilAsync("working", async () => await cluster.SqlAsync($"select open_turn from sessions where id = '{first}'") == "1");
+        Assert.Equal("shared", await cluster.KubectlAsync("get", "pvc", $"session-{first}", "-o", "jsonpath={.spec.volumeName}"));
+        await cluster.InSessionAsync(first, "echo kept > /drive/workspace/note");
+
+        var next = await cluster.NewSessionAsync("model", storage: first);
+        Assert.Equal("small low", await cluster.TextAfterAsync(next, turns: 1));
+        Assert.Equal("kept", await cluster.InSessionAsync(next, "cat /drive/workspace/note"));
+        Assert.Equal("1", await cluster.SqlAsync($"select open_turn from sessions where id = '{first}'"));
+    }
+
+    [Fact]
+    public async Task A_new_session_goes_on_with_the_files_of_another_one_and_outlives_it()
+    {
+        var cluster = await Cluster.Shared;
+        var old = await cluster.NewSessionAsync("model");
+        await cluster.TextAfterAsync(old, turns: 1);
+        await cluster.InSessionAsync(old, "echo kept > /drive/workspace/note; echo old > ~/.old");
+
+        var next = await cluster.NewSessionAsync("model", storage: old);
+        await cluster.SqlAsync($"update sessions set last_activity = now() - interval '2 minutes' where id = '{old}'");
+        Assert.Equal("small low", await cluster.TextAfterAsync(next, turns: 1));
+        Assert.False(await cluster.ExistsAsync("pod", $"session-{old}"));
+        Assert.False(await cluster.ExistsAsync("pvc", $"session-{next}"));
+        Assert.Equal("kept", await cluster.InSessionAsync(next, "cat /drive/workspace/note && echo changed > /drive/workspace/note"));
+        Assert.Equal("session/new", await cluster.InSessionAsync(next, $"grep -oE 'session/(new|load)' /drive/sessions/{next}/.cloud-agent/acp.jsonl | sort -u"));
+
+        // The drive has the name of the first one, and has to stay when that one is gone.
+        await cluster.SqlAsync($"update sessions set deleted_at = now() - interval '1 minute' where id = '{old}'");
+        await cluster.UntilAsync("no row", async () => await cluster.SqlAsync($"select count(*) from sessions where id = '{old}'") == "0");
+        await cluster.PromptAsync(next, "model");
+        await cluster.TextAfterAsync(next, turns: 2);
+        Assert.Equal("changed", await cluster.InSessionAsync(next, "cat /drive/workspace/note"));
+
+        await cluster.SqlAsync($"""
+            update storages set deleted_at = now() - interval '1 minute' where id = '{old}';
+            update sessions set deleted_at = now() - interval '1 minute', awake = false, runner_start = null where id = '{next}'
+            """);
+        foreach (var (kind, name) in new[] { ("pod", next), ("pvc", old), ("secret", old), ("secret", next) })
+            await cluster.UntilAsync($"no {kind}", async () => !await cluster.ExistsAsync(kind, $"session-{name}"));
+        await cluster.UntilAsync("no storage", async () => await cluster.SqlAsync($"select count(*) from storages where id = '{old}'") == "0");
+    }
+}
+
 public sealed class RightsTests
 {
     [Fact]
@@ -217,8 +274,9 @@ public sealed class MachineTests
 
         // More than this storage can grow. The session has to go on all the same.
         await cluster.SqlAsync($$"""
+            update storages set size_gi = 2 where id = '{{session}}';
             update sessions set runner_start = null, restart = 'Now',
-                machine = (machine::jsonb || '{"memoryLimitMi":768,"driveGi":2}')::json where id = '{{session}}'
+                machine = (machine::jsonb || '{"memoryLimitMi":768}')::json where id = '{{session}}'
             """);
         await cluster.PromptAsync(session, "model");
         await cluster.TextAfterAsync(session, turns: 2);
@@ -228,7 +286,10 @@ public sealed class MachineTests
         // While the pod is running, and in the middle of a turn.
         await cluster.PromptAsync(session, "count 1000 100");
         await cluster.UntilAsync("working", async () => await cluster.SqlAsync($"select open_turn from sessions where id = '{session}'") == "3");
-        await cluster.SqlAsync($"update sessions set deleted_at = now(), awake = false, runner_start = null where id = '{session}'");
+        await cluster.SqlAsync($"""
+            update storages set deleted_at = now() where id = '{session}';
+            update sessions set deleted_at = now(), awake = false, runner_start = null where id = '{session}'
+            """);
         foreach (var kind in new[] { "pod", "pvc", "secret" })
             await cluster.UntilAsync($"no {kind}", async () => !await cluster.ExistsAsync(kind, $"session-{session}"));
         await cluster.UntilAsync("no row", async () => await cluster.SqlAsync($"select count(*) from sessions where id = '{session}'") == "0");

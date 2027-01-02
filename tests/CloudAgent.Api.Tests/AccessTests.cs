@@ -22,7 +22,7 @@ public sealed class AccessTests(ApiFixture api)
 
     private static async Task<HttpResponseMessage> CallAsync(HttpClient client, HttpMethod method, string route, Guid session)
     {
-        var address = route.Replace("{session}", $"{session}").Replace("{prompt}", $"{Guid.NewGuid()}").Replace("{file}", $"{Guid.NewGuid()}")
+        var address = route.Replace("{session}", $"{session}").Replace("{storage}", $"{Guid.NewGuid()}").Replace("{prompt}", $"{Guid.NewGuid()}").Replace("{file}", $"{Guid.NewGuid()}")
             .Replace("{agent}", "claude");
         if (route == Routes.Events)
             address += "?before=10";

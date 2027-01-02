@@ -1,0 +1,121 @@
+@page "/workspaces"
+@inject Api Api
+@inject SessionListFeed Feed
+@implements IDisposable
+
+<Title Of="Workspaces" />
+<Header Title="Workspaces" />
+<div class="scroll">
+    <div class="page settings">
+        <div>
+            <h2>Workspaces</h2>
+            <p class="muted">Where your sessions have their files. A workspace can stay when its session is deleted, and a new session can go on in it. To delete one, delete its sessions first.</p>
+        </div>
+        @if (_problem is not null)
+        {
+            <Note Kind="bad" Title="That didn't work" Text="@_problem" />
+        }
+        @if (_storages is { Count: 0 })
+        {
+            <p class="muted">No workspaces yet. Each new session gets its own, unless you choose an existing one.</p>
+        }
+        @if (_storages is { Count: > 0 })
+        {
+            <ul class="items">
+                @foreach (var storage in _storages)
+                {
+                    var sessions = Feed.Sessions?.Where(s => s.Storage == storage.Id).ToList();
+                    <li @key="storage.Id">
+                        <div>
+                            <b>@storage.Title()</b>
+                            <span class="muted">@storage.Describe()</span>
+                            @if (sessions is { Count: > 0 })
+                            {
+                                <div><span class="muted">Used by
+                                    @foreach (var session in sessions)
+                                    {
+                                        <a @key="session.Id" class="link" href="s/@session.Id">@(session.Name ?? "New session")</a>@(session == sessions[^1] ? "" : ", ")
+                                    }
+                                </span></div>
+                            }
+                            else if (sessions is not null)
+                            {
+                                <div><span class="muted">No session uses it</span></div>
+                            }
+                        </div>
+                        <a class="icon" href="new?workspace=@storage.Id" title="New session in this workspace" aria-label="New session in @storage.Title()"><Icon Name="plus" /></a>
+                        <button type="button" class="icon" title="Rename" aria-label="Rename @storage.Title()" @onclick="() => (_renaming, _name) = (storage, storage.Name)"><Icon Name="pen" /></button>
+                        @if (sessions is { Count: 0 })
+                        {
+                            <button type="button" class="icon" title="Delete" aria-label="Delete @storage.Title()" @onclick="() => _deleting = storage"><Icon Name="close" /></button>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</div>
+@if (_renaming is not null)
+{
+    <Dialog Title="Rename" OnSave="RenameAsync" OnClose="() => _renaming = null" CanSave="!string.IsNullOrWhiteSpace(_name)">
+        <input class="field" aria-label="Name" maxlength="140" @bind="_name" @bind:event="oninput" />
+    </Dialog>
+}
+@if (_deleting is { } gone)
+{
+    <Dialog Title="Delete this workspace?" SaveLabel="Delete" IsDanger="true" OnSave="DeleteAsync" OnClose="() => _deleting = null">
+        <p>All files of <b>@gone.Title()</b> are gone for good. What an agent has pushed or sent somewhere else stays.</p>
+    </Dialog>
+}
+
+@code {
+    private IReadOnlyList<StorageInfo>? _storages;
+    private string? _problem;
+
+    // The dialogs. Null: not open.
+    private StorageInfo? _renaming;
+    private string? _name;
+    private StorageInfo? _deleting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Feed.Changed += StateHasChanged;
+        await TryAsync(() => Task.CompletedTask);
+    }
+
+
+    private async Task RenameAsync()
+    {
+        var (storage, name) = (_renaming!, _name!.Trim());
+        _renaming = null;
+        await TryAsync(() => Api.RenameStorageAsync(storage.Id, name));
+    }
+
+    private async Task DeleteAsync()
+    {
+        var storage = _deleting!;
+        _deleting = null;
+        await TryAsync(async () =>
+        {
+            if (!await Api.DeleteStorageAsync(storage.Id))
+                _problem = "A session uses this workspace now.";
+        });
+    }
+
+    /// <summary>And shows what is there after it.</summary>
+    private async Task TryAsync(Func<Task> call)
+    {
+        _problem = null;
+        try
+        {
+            await call();
+            _storages = await Api.ReadStoragesAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _problem = "The server can't be reached. Try again.";
+        }
+    }
+
+    public void Dispose() => Feed.Changed -= StateHasChanged;
+}

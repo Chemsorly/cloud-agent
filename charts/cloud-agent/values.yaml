@@ -124,6 +124,10 @@ sessions:
     storageClass: ""
     # ReadWriteOncePod is safer, if the storage can do it.
     accessMode: ReadWriteOnce
+    # Lets people choose, for each new drive, that several sessions can use it at the same time. Such a drive asks for ReadWriteMany.
+    # Nobody checks whether the storage class above can do that: if not, these sessions don't start. Without it, sessions with the
+    # same files take turns.
+    sharingAllowed: false
 
   root:
     # Lets a session use sudo. It then runs in a user namespace, which needs Kubernetes 1.36 and Linux 6.3 on the node.

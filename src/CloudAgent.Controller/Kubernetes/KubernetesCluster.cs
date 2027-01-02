@@ -6,7 +6,7 @@ using k8s.Models;
 
 namespace CloudAgent.Controller.Kubernetes;
 
-/// <summary>Sessions as plain pods, each with a volume of its own.</summary>
+/// <summary>Sessions as plain pods, with volumes that outlive them.</summary>
 internal sealed class KubernetesCluster(IKubernetes kubernetes, ControllerSettings settings, ILogger<KubernetesCluster> logger)
     : ICluster
 {
@@ -48,7 +48,7 @@ internal sealed class KubernetesCluster(IKubernetes kubernetes, ControllerSettin
         await IgnoreAsync(HttpStatusCode.Conflict, () => kubernetes.CoreV1.CreateNamespacedPersistentVolumeClaimAsync(
             SessionObjects.Drive(session, settings), settings.Namespace, cancellationToken: ct));
         var drive = await kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
-            SessionObjects.NameOf(session.SessionId), settings.Namespace, cancellationToken: ct);
+            SessionObjects.NameOf(SessionObjects.StorageOf(session)), settings.Namespace, cancellationToken: ct);
         await GrowAsync(drive, session.Machine.DriveGi, ct);
         await IgnoreAsync(HttpStatusCode.Conflict, () => kubernetes.CoreV1.CreateNamespacedSecretAsync(
             SessionObjects.Key(session, drive), settings.Namespace, cancellationToken: ct));
@@ -77,10 +77,10 @@ internal sealed class KubernetesCluster(IKubernetes kubernetes, ControllerSettin
     public Task DeletePodAsync(Guid session, CancellationToken ct) => IgnoreAsync(HttpStatusCode.NotFound, () =>
         kubernetes.CoreV1.DeleteNamespacedPodAsync(SessionObjects.NameOf(session), settings.Namespace, cancellationToken: ct));
 
-    /// <summary>The secret belongs to the drive, so Kubernetes deletes it too.</summary>
-    public Task DeleteDriveAsync(Guid session, CancellationToken ct) => IgnoreAsync(HttpStatusCode.NotFound, () =>
+    /// <summary>The secrets of its sessions belong to the drive, so Kubernetes deletes them too.</summary>
+    public Task DeleteDriveAsync(Guid storage, CancellationToken ct) => IgnoreAsync(HttpStatusCode.NotFound, () =>
         kubernetes.CoreV1.DeleteNamespacedPersistentVolumeClaimAsync(
-            SessionObjects.NameOf(session), settings.Namespace, cancellationToken: ct));
+            SessionObjects.NameOf(storage), settings.Namespace, cancellationToken: ct));
 
     private static Guid SessionOf(IMetadata<V1ObjectMeta> thing) => Guid.Parse(thing.Labels()[SessionObjects.IdLabel]);
 

@@ -59,6 +59,24 @@ public sealed class PodTests
     }
 
     [Fact]
+    public void A_session_with_the_files_of_another_gets_its_drive_and_a_folder_of_its_own()
+    {
+        var (id, storage) = (Guid.NewGuid(), Guid.NewGuid());
+        var wanted = new WantedSession(id, WantedState.Awake, "claude", Small, "secret-key", storage);
+        var pod = SessionObjects.Pod(wanted, Settings);
+
+        Assert.Equal($"session-{id}", pod.Name());
+        Assert.Equal($"session-{storage}", pod.Spec.Volumes.Single().PersistentVolumeClaim.ClaimName);
+        Assert.Equal($"session-{storage}", SessionObjects.Drive(wanted, Settings).Name());
+        Assert.Equal($"/drive/sessions/{id}", pod.Spec.Containers.Single().Env.Single(e => e.Name == "SESSION_FOLDER").Value);
+        Assert.Equal(["ReadWriteOnce"], SessionObjects.Drive(wanted, Settings).Spec.AccessModes);
+        Assert.Equal(["ReadWriteMany"], SessionObjects.Drive(wanted with { SharedStorage = true }, Settings).Spec.AccessModes);
+        // The first one is where it always was.
+        var first = SessionObjects.Pod(wanted with { SessionId = storage }, Settings);
+        Assert.DoesNotContain(first.Spec.Containers.Single().Env, e => e.Name == "SESSION_FOLDER");
+    }
+
+    [Fact]
     public void An_unknown_agent_is_said_clearly() => Assert.Contains("\"other\"", Assert.Throws<InvalidOperationException>(() =>
         SessionObjects.Pod(new WantedSession(Guid.NewGuid(), WantedState.Awake, "other", Small, "key"), Settings)).Message);
 

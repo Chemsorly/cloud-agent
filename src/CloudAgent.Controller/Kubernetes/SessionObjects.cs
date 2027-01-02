@@ -4,7 +4,7 @@ using k8s.Models;
 
 namespace CloudAgent.Controller.Kubernetes;
 
-/// <summary>What a session is made of. All three have the same name.</summary>
+/// <summary>What a session is made of. All three have the same name, unless it works with the drive of another session.</summary>
 internal static class SessionObjects
 {
     public const int RunnerPort = 8090;
@@ -21,12 +21,15 @@ internal static class SessionObjects
 
     public static string NameOf(Guid session) => $"session-{session:D}";
 
+    public static Guid StorageOf(WantedSession session) => session.Storage ?? session.SessionId;
+
+    /// <summary>It can belong to several sessions, and the first one may be gone: its name only says where it began.</summary>
     public static V1PersistentVolumeClaim Drive(WantedSession session, ControllerSettings settings) => new()
     {
-        Metadata = Metadata(session.SessionId),
+        Metadata = Metadata(StorageOf(session)),
         Spec = new V1PersistentVolumeClaimSpec
         {
-            AccessModes = [settings.AccessMode],
+            AccessModes = [session.SharedStorage == true ? "ReadWriteMany" : settings.AccessMode],
             StorageClassName = settings.StorageClass,
             Resources = new V1VolumeResourceRequirements
             {
@@ -52,7 +55,7 @@ internal static class SessionObjects
 
     public static V1Pod Pod(WantedSession session, ControllerSettings settings)
     {
-        var (machine, name) = (session.Machine, NameOf(session.SessionId));
+        var (machine, name, storage) = (session.Machine, NameOf(session.SessionId), StorageOf(session));
         if (!settings.Agents.TryGetValue(session.Agent, out var agent))
             throw new InvalidOperationException($"There is no image for the agent \"{session.Agent}\".");
 
@@ -98,6 +101,10 @@ internal static class SessionObjects
                         [
                             new V1EnvVar { Name = "SESSION_ID", Value = $"{session.SessionId:D}" },
                             new V1EnvVar { Name = "API_URL", Value = $"{settings.ApiUrl}" },
+                            // Away from the home and the conversation of the other session.
+                            .. storage == session.SessionId
+                                ? (V1EnvVar[])[]
+                                : [new V1EnvVar { Name = "SESSION_FOLDER", Value = $"/drive/sessions/{session.SessionId:D}" }],
                             new V1EnvVar
                             {
                                 Name = KeyVariable,
@@ -131,7 +138,7 @@ internal static class SessionObjects
                 [
                     new V1Volume
                     {
-                        Name = "drive", PersistentVolumeClaim = new V1PersistentVolumeClaimVolumeSource { ClaimName = name }
+                        Name = "drive", PersistentVolumeClaim = new V1PersistentVolumeClaimVolumeSource { ClaimName = NameOf(storage) }
                     }
                 ]
             }

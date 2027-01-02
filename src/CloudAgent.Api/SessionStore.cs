@@ -28,33 +28,66 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             return "This agent is not available.";
         if (wanted.Machine?.ProblemWithin(settings.Limit) is { } problem)
             return problem;
+        if (wanted is { SharedStorage: true, Storage: null } && !settings.CanShareStorage)
+            return "This installation doesn't allow several sessions in a workspace at the same time.";
         await using var connection = await database.OpenConnectionAsync(ct);
         return await logins.IsMissingAsync(connection, owner.Id, wanted.Agent, ct) ? AgentLogins.Missing : null;
     }
 
-    /// <returns>Null when the id is taken by somebody else.</returns>
-    public async Task<SessionInfo?> CreateAsync(Owner owner, NewSession wanted, CancellationToken ct)
+    /// <returns>Without a session and without a text when the id is taken by somebody else.</returns>
+    public async Task<(SessionInfo? Session, string? Problem)> CreateAsync(Owner owner, NewSession wanted, CancellationToken ct)
     {
         await using (var connection = await database.OpenConnectionAsync(ct))
+        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        {
+            var (storage, machine) = (wanted.Storage ?? wanted.Id, wanted.Machine ?? settings.DefaultMachine);
+            if (wanted.Storage is null)
+                await connection.ExecuteAsync(
+                    "insert into storages (id, owner, size_gi, root, holder, shared) values ($1, $2, $3, $4, $1, $5) on conflict do nothing",
+                    [storage, owner.Id, machine.DriveGi, machine.Root, wanted.SharedStorage == true], ct);
+            // Also for a new one: the id could be the one of somebody else's files.
+            var found = await connection.QueryAsync(
+                "select size_gi, root from storages where id = $1 and owner = $2 and deleted_at is null for update", [storage, owner.Id],
+                r => (SizeGi: r.Get<int>("size_gi"), Root: r.Get<bool>("root")), ct);
+            if (found is not [var there])
+                return (null, wanted.Storage is null ? null : "This workspace is not there any more.");
+            var before = machine with { DriveGi = there.SizeGi, Root = there.Root };
+            if (wanted.Machine is null)
+                machine = before;
+            if (machine.ProblemAfter(before, hasStarted: false) is { } problem)
+                return (null, problem);
+
             await connection.ExecuteAsync(
                 """
-                insert into sessions (id, owner, agent, model, effort, machine, awake, name, servers)
-                values ($1, $2, $3, $4, $5, $6::json, true, $7, $8)
+                insert into sessions (id, owner, agent, model, effort, machine, awake, name, servers, storage)
+                values ($1, $2, $3, $4, $5, $6::json, true, $7, $8, $9)
                 on conflict do nothing
                 """,
                 [
                     wanted.Id, owner.Id, wanted.Agent, wanted.Model?.Model, wanted.Model?.Effort,
-                    Sql.ToJson(wanted.Machine ?? settings.DefaultMachine), OneLine.Of(wanted.Prompt.Text) ?? wanted.Prompt.Files?[0].Name,
-                    wanted.Servers?.ToArray()
+                    Sql.ToJson(machine), OneLine.Of(wanted.Prompt.Text) ?? wanted.Prompt.Files?[0].Name,
+                    wanted.Servers?.ToArray(), storage
                 ], ct);
+            // Somebody else's, or not this one sent again.
+            if (await connection.QueryAsync("select id from sessions where id = $1 and owner = $2 and storage = $3", [wanted.Id, owner.Id, storage],
+                    r => r.GetGuid(0), ct) is [])
+                return (null, null);
+            await ChangeStorageAsync(connection, storage, machine, ct);
+            await transaction.CommitAsync(ct);
+        }
 
         // If this fails, the browser sends the same again and both steps are repeated without harm.
         if (await AddPromptAsync(owner, wanted.Id, wanted.Prompt, ct) != Outcome.Done)
-            return null;
+            return (null, null);
 
         await using var reading = await database.OpenConnectionAsync(ct);
-        return (await ReadAsync(reading, "id = $1", [wanted.Id], ct)).Single();
+        return ((await ReadAsync(reading, "id = $1", [wanted.Id], ct)).Single(), null);
     }
+
+    /// <summary>It only ever gets larger, and sudo stays.</summary>
+    private static Task ChangeStorageAsync(NpgsqlConnection connection, Guid storage, Machine machine, CancellationToken ct) =>
+        connection.ExecuteAsync("update storages set size_gi = greatest(size_gi, $2), root = root or $3 where id = $1",
+            [storage, machine.DriveGi, machine.Root], ct);
 
     public async Task<Outcome> AddPromptAsync(Owner owner, Guid id, Prompt prompt, CancellationToken ct)
     {
@@ -182,6 +215,7 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
             return (Outcome.Done, null);
 
         session.Machine = machine;
+        await ChangeStorageAsync(session.Connection, session.Storage, machine, ct);
         if (session is { Awake: true, PodState: PodState.Starting or PodState.Ready })
         {
             session.Restart = session.OpenTurn is null ? Restart.Now : Restart.AfterTurn;
@@ -193,25 +227,34 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
     }
 
     /// <summary>
-    /// It is gone for people at once. The Controller removes pod and drive, and after that <see cref="ControllerStore"/> the rest.
+    /// It is gone for people at once. The Controller removes the pod, and after that <see cref="ControllerStore"/> the rest.
     /// </summary>
-    public async Task<Outcome> DeleteAsync(Owner owner, Guid id, CancellationToken ct)
+    /// <param name="withFiles">Otherwise they stay as a storage, and always when another session works with them.</param>
+    public async Task<Outcome> DeleteAsync(Owner owner, Guid id, bool withFiles, CancellationToken ct)
     {
-        await using var connection = await database.OpenConnectionAsync(ct);
-        var deleted = await connection.QueryAsync(
+        await using var session = await LockedSession.OpenAsync(database, id, owner, ct);
+        if (session is null)
+            return Outcome.NotFound;
+        await session.Connection.ExecuteAsync("update sessions set deleted_at = now() where id = $1", [id], ct);
+        session.Awake = false;
+        session.RunnerStart = null;
+        // First the lock, then the look: the last two sessions of a storage may be deleted at the same moment.
+        await session.Connection.ExecuteAsync("select from storages where id = $1 for update", [session.Storage], ct);
+        await session.Connection.ExecuteAsync(
             """
-            with change as (
-                update sessions set deleted_at = now(), awake = false, runner_start = null
-                where id = $1 and owner = $2 and deleted_at is null returning id)
-            select id, pg_notify('session', id::text)::text from change
-            """, [id, owner.Id], r => r.Get<Guid>("id"), ct);
-        return deleted is [] ? Outcome.NotFound : Outcome.Done;
+            update storages set name = coalesce(name, $2), deleted_at = case
+                when $3 and not exists (select from sessions where storage = $1 and deleted_at is null) then now() else deleted_at end
+            where id = $1
+            """, [session.Storage, session.Name, withFiles], ct);
+        await session.SaveAsync(ct);
+        return Outcome.Done;
     }
 
     public async Task<Offer> OfferAsync(Owner owner, CancellationToken ct)
     {
         await using var connection = await database.OpenConnectionAsync(ct);
-        return new Offer(await logins.ForBrowserAsync(connection, owner, ct), settings.DefaultMachine, settings.Limit);
+        return new Offer(await logins.ForBrowserAsync(connection, owner, ct), settings.DefaultMachine, settings.Limit,
+            settings.CanShareStorage ? true : null);
     }
 
     public async Task<Outcome> StopAsync(Owner owner, Guid id, CancellationToken ct)
@@ -255,21 +298,29 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
         $"""
          select *, (select json_agg(item order by id) from inbox
                     where session = sessions.id and state = 'waiting' and kind = 'Prompt') as waiting
-         from sessions where {condition}
+         from (select sessions.*, storages.size_gi as storage_size, storages.root as storage_root, storages.used, storages.holder, storages.shared
+               from sessions join storages on storages.id = storage) as sessions
+         where {condition}
          """, values, InfoOf, ct);
 
     private SessionInfo InfoOf(NpgsqlDataReader row) => new(
         row.Get<Guid>("id"), row.Get<string>("agent")!, State(row), row.Get<DateTimeOffset>("last_activity"),
-        row.Get<long>("last_seq"), row.Get<long>("seen_seq"), row.Json<Machine>("machine"), row.Get<string>("name"),
+        row.Get<long>("last_seq"), row.Get<long>("seen_seq"), LockedSession.MachineOf(row), row.Get<string>("name"),
         row.Get<string>("model") is { } model ? new ModelChoice(model, row.Get<string>("effort")) : null,
         AwakeUntil(row),
         row.Get<string>("waiting") is null ? null : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)],
         row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
         row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
         row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
-        row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
+        row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("used"),
         row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers"),
-        row.Get<bool>("awake") && row.Get<Guid?>("runner_start") is not null ? logins.SourceOf(row.Get<string>("agent")!, row.Get<Guid?>("login")) : null);
+        row.Get<bool>("awake") && row.Get<Guid?>("runner_start") is not null ? logins.SourceOf(row.Get<string>("agent")!, row.Get<Guid?>("login")) : null,
+        row.Get<Guid>("storage"), WaitsFor(row));
+
+    private static Guid? WaitsFor(NpgsqlDataReader row) =>
+        !row.Get<bool>("shared") && State(row) is SessionState.Starting or SessionState.CantStart && row.Get<Guid>("holder") != row.Get<Guid>("id")
+            ? row.Get<Guid>("holder")
+            : null;
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime
