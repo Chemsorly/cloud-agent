@@ -7,17 +7,13 @@ internal static class Endpoints
     public static void MapBrowser(this WebApplication app)
     {
         var browser = app.MapGroup("").WithMetadata(new CallerMetadata(Caller.Browser));
+        MapSettings(browser);
+        MapWorkspace(browser);
 
         browser.MapGet(Routes.Sessions, async (Owner owner, SessionStore store, CancellationToken ct) =>
             new SessionList(await store.ListAsync(owner, ct)));
 
-        browser.MapPost(Routes.Sessions, async (
-                Owner owner, NewSession wanted, SessionStore store, FileStore files, CancellationToken ct) =>
-            !IsComplete(wanted.Prompt) ? Results.BadRequest()
-            : await store.ProblemWithAsync(owner, wanted, ct) is { } problem ? Problem(problem)
-            : await files.CompleteAsync(owner, wanted.Prompt, ct) is not { } prompt ? Problem(FileMissing)
-            : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) is { } session ? Results.Ok(session)
-            : Results.Conflict());
+        browser.MapPost(Routes.Sessions, CreateAsync);
 
         browser.MapDelete(Routes.Session, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
             Answer(await store.DeleteAsync(owner, session, ct)));
@@ -30,22 +26,6 @@ internal static class Endpoints
         {
             var (outcome, problem) = await store.ChangeMachineAsync(owner, session, machine, ct);
             return problem is null ? Answer(outcome) : Problem(problem);
-        });
-
-        browser.MapGet(Routes.Settings, (Owner owner, SettingsStore store, CancellationToken ct) => store.ForBrowserAsync(owner, ct));
-
-        browser.MapPut(Routes.Settings, async (Owner owner, UserSettings settings, SettingsStore store, CancellationToken ct) =>
-            settings is not { Instructions: not null, Servers: not null, Variables: not null } ? Results.BadRequest()
-            : await store.StoreAsync(owner, settings, ct) is { } problem ? Problem(problem)
-            : Results.NoContent());
-
-        browser.MapPut(Routes.AgentLogin, async (string agent, Owner owner, NewLogin login, AgentLogins logins, CancellationToken ct) =>
-            await logins.StoreAsync(owner, agent, login, ct) is { } problem ? Problem(problem) : Results.NoContent());
-
-        browser.MapDelete(Routes.AgentLogin, async (string agent, Owner owner, AgentLogins logins, CancellationToken ct) =>
-        {
-            await logins.RemoveAsync(owner, agent, ct);
-            return Results.NoContent();
         });
 
         browser.MapGet(Routes.SessionsStream, (HttpContext context, Owner owner, SessionListStream stream, CancellationToken ct) =>
@@ -77,23 +57,6 @@ internal static class Endpoints
         browser.MapPost(Routes.Wake, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
             Answer(await store.WakeAsync(owner, session, ct)));
 
-        browser.MapGet(Routes.SessionFolder, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
-            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFolder, Query(path),
-                answer => answer.ContentType = "application/json"));
-
-        browser.MapGet(Routes.SessionFile, (
-                Guid session, string? path, long? most, bool? download, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
-            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFile, Query(path) + (most is null ? "" : $"&most={most}"),
-                answer => FileAnswer.Describe(answer, NameOf(path) ?? "file", download == true)));
-
-        browser.MapPut(Routes.SessionFile, (
-                Guid session, string? path, bool? replace, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
-            workspaces.StoreAsync(context, owner, session, Query(path) + (replace == true ? "&replace=true" : "")));
-
-        browser.MapGet(Routes.SessionArchive, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
-            workspaces.SendAsync(context, owner, session, Routes.WorkspaceArchive, Query(path),
-                answer => FileAnswer.Describe(answer, $"{NameOf(path) ?? "workspace"}.zip", isDownload: true)));
-
         browser.MapDelete(Routes.Prompt, async (
                 Guid session, Guid prompt, Owner owner, SessionStore store, CancellationToken ct) =>
             Answer(await store.WithdrawPromptAsync(owner, session, prompt, ct)));
@@ -113,6 +76,53 @@ internal static class Endpoints
                 ? Results.BadRequest()
                 : Answer(await store.ChooseModelAsync(owner, session, model, ct)));
     }
+
+    private static void MapSettings(RouteGroupBuilder browser)
+    {
+        browser.MapGet(Routes.Settings, (Owner owner, SettingsStore store, CancellationToken ct) => store.ForBrowserAsync(owner, ct));
+
+        browser.MapPut(Routes.Settings, async (Owner owner, UserSettings settings, SettingsStore store, CancellationToken ct) =>
+            settings is not { Instructions: not null, Servers: not null, Variables: not null } ? Results.BadRequest()
+            : await store.StoreAsync(owner, settings, ct) is { } problem ? Problem(problem)
+            : Results.NoContent());
+
+        browser.MapPut(Routes.AgentLogin, async (string agent, Owner owner, NewLogin login, AgentLogins logins, CancellationToken ct) =>
+            await logins.StoreAsync(owner, agent, login, ct) is { } problem ? Problem(problem) : Results.NoContent());
+
+        browser.MapDelete(Routes.AgentLogin, async (string agent, Owner owner, AgentLogins logins, CancellationToken ct) =>
+        {
+            await logins.RemoveAsync(owner, agent, ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static void MapWorkspace(RouteGroupBuilder browser)
+    {
+        browser.MapGet(Routes.SessionFolder, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFolder, Query(path),
+                answer => answer.ContentType = "application/json"));
+
+        browser.MapGet(Routes.SessionFile, (
+                Guid session, string? path, long? most, bool? download, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceFile, Query(path) + (most is null ? "" : $"&most={most}"),
+                answer => FileAnswer.Describe(answer, NameOf(path) ?? "file", download == true)));
+
+        browser.MapPut(Routes.SessionFile, (
+                Guid session, string? path, bool? replace, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.StoreAsync(context, owner, session, Query(path) + (replace == true ? "&replace=true" : "")));
+
+        browser.MapGet(Routes.SessionArchive, (Guid session, string? path, Owner owner, HttpContext context, WorkspaceCaller workspaces) =>
+            workspaces.SendAsync(context, owner, session, Routes.WorkspaceArchive, Query(path),
+                answer => FileAnswer.Describe(answer, $"{NameOf(path) ?? "workspace"}.zip", isDownload: true)));
+    }
+
+    private static async Task<IResult> CreateAsync(
+        Owner owner, NewSession wanted, SessionStore store, FileStore files, CancellationToken ct) =>
+        !IsComplete(wanted.Prompt) ? Results.BadRequest()
+        : await store.ProblemWithAsync(owner, wanted, ct) is { } problem ? Problem(problem)
+        : await files.CompleteAsync(owner, wanted.Prompt, ct) is not { } prompt ? Problem(FileMissing)
+        : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) is { } session ? Results.Ok(session)
+        : Results.Conflict();
 
     public static void MapRunner(this WebApplication app)
     {

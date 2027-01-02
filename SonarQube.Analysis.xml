@@ -24,13 +24,19 @@
   <!-- Rules that are off, because they do not fit this code:
        - S3358, a condition in a condition (a ? b : c ? d : e). Used here on purpose for short lists of cases, one case per line.
        - S2190, a method that never ends. The background loops run until they are cancelled, and the rule takes them for a mistake.
-       - S6865 in the chart, a service account without a role. Each one is bound to its role in the same file, and the rule doesn't see that. -->
-  <Property Name="sonar.issue.ignore.multicriteria">conditions,loops,accounts</Property>
+       - S6865 in the chart, a service account without a role. Each one is bound to its role in the same file, and the rule doesn't see that.
+       - S3871, an exception that isn't public. The rule is for libraries, and these are programs.
+       - S3869 in Workspace.cs, the number of an open file. It is needed for /proc/self/fd, and the file stays open as long as the number is used. -->
+  <Property Name="sonar.issue.ignore.multicriteria">conditions,loops,accounts,exceptions,handles</Property>
   <Property Name="sonar.issue.ignore.multicriteria.conditions.ruleKey">csharpsquid:S3358</Property>
   <Property Name="sonar.issue.ignore.multicriteria.conditions.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.loops.ruleKey">csharpsquid:S2190</Property>
   <Property Name="sonar.issue.ignore.multicriteria.loops.resourceKey">**/*</Property>
   <Property Name="sonar.issue.ignore.multicriteria.accounts.ruleKey">kubernetes:S6865</Property>
   <Property Name="sonar.issue.ignore.multicriteria.accounts.resourceKey">charts/**</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.exceptions.ruleKey">csharpsquid:S3871</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.exceptions.resourceKey">**/*</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.handles.ruleKey">csharpsquid:S3869</Property>
+  <Property Name="sonar.issue.ignore.multicriteria.handles.resourceKey">src/CloudAgent.Runner/Workspace.cs</Property>
 
 </SonarQubeAnalysisProperties>

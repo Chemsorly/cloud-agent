@@ -34,14 +34,14 @@ ENTRYPOINT ["dotnet", "CloudAgent.Controller.dll"]
 
 # The agents, with the checksums their projects publish. Only the one for the processor of the image is loaded.
 FROM scratch AS claude-amd64
-ADD --unpack=true --checksum=sha256:2822464cf5d98510b2e46c8dee2586e0947236dc78f5e28d3cd47ea698a2327f https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-x64.tar.gz /
+ADD --unpack=true --checksum=sha256:2822464cf5d98510b2e46c8dee2586e0947236dc78f5e28d3cd47ea698a2327f https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-x64.tar.gz /agent/
 FROM scratch AS claude-arm64
-ADD --unpack=true --checksum=sha256:f6df703241e91656c9283fe3acfed5fcbd9137d419cf3e939e3f500356915972 https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-arm64.tar.gz /
+ADD --unpack=true --checksum=sha256:f6df703241e91656c9283fe3acfed5fcbd9137d419cf3e939e3f500356915972 https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-arm64.tar.gz /agent/
 FROM claude-$TARGETARCH AS claude
 FROM scratch AS opencode-amd64
-ADD --unpack=true --checksum=sha256:da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60 https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-x64.tar.gz /
+ADD --unpack=true --checksum=sha256:da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60 https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-x64.tar.gz /agent/
 FROM scratch AS opencode-arm64
-ADD --unpack=true --checksum=sha256:15ed34ebf68256a86b808ccbd99d32e9ab654186487c06d8199acb662edb498a https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-arm64.tar.gz /
+ADD --unpack=true --checksum=sha256:15ed34ebf68256a86b808ccbd99d32e9ab654186487c06d8199acb662edb498a https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-linux-arm64.tar.gz /agent/
 FROM opencode-$TARGETARCH AS opencode
 
 # What every session has. All of it belongs to root, so the agent can't change it.
@@ -64,7 +64,7 @@ WORKDIR /drive
 ENTRYPOINT ["/opt/cloud-agent/dotnet/dotnet", "/opt/cloud-agent/runner/cloud-agent-runner.dll"]
 
 FROM session AS session-claude
-COPY --from=claude --chown=0:0 / /opt/claude-agent-acp/
+COPY --from=claude --chown=0:0 /agent/ /opt/claude-agent-acp/
 # Newer models only get the tools for the list of tasks when they are switched on, and the chat shows that list.
 ENV AGENT_COMMAND=/opt/claude-agent-acp/claude-agent-acp \
     CLAUDE_AGENT_ACP_PROTOCOL=v1 \
@@ -75,6 +75,6 @@ ENV AGENT_COMMAND=/opt/claude-agent-acp/claude-agent-acp \
 COPY --from=build /out/Runner/ /opt/cloud-agent/runner/
 
 FROM session AS session-opencode
-COPY --from=opencode --chown=0:0 / /opt/opencode/
+COPY --from=opencode --chown=0:0 /agent/ /opt/opencode/
 ENV AGENT_COMMAND="/opt/opencode/opencode acp"
 COPY --from=build /out/Runner/ /opt/cloud-agent/runner/

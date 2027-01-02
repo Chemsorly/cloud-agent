@@ -124,21 +124,7 @@ internal static class Login
                     },
                     OnTokenValidated = context =>
                     {
-                        var user = context.Principal!;
-                        if (!user.HasClaim(settings.GroupClaim, settings.Group))
-                        {
-                            context.Response.Redirect("/no-access");
-                            context.HandleResponse();
-                            return Task.CompletedTask;
-                        }
-                        context.Properties!.Items[Began] = $"{DateTimeOffset.UtcNow:O}";
-                        // The cookie travels with every request, so it has only what is needed.
-                        var claims = new List<Claim> { new("iss", user.FindFirstValue("iss")!), new("sub", user.FindFirstValue("sub")!) };
-                        if (user.FindFirstValue("name") is { } name)
-                            claims.Add(new Claim("name", Cut(name)));
-                        if (user.FindFirstValue("preferred_username") is { } userName)
-                            claims.Add(new Claim("preferred_username", Cut(userName)));
-                        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+                        LetIn(context, settings);
                         return Task.CompletedTask;
                     },
                     // Cancelled, took too long, or the back button. The page offers another try.
@@ -150,6 +136,26 @@ internal static class Login
                     }
                 };
             });
+    }
+
+    /// <summary>Only members of the group.</summary>
+    private static void LetIn(TokenValidatedContext context, LoginSettings settings)
+    {
+        var user = context.Principal!;
+        if (!user.HasClaim(settings.GroupClaim, settings.Group))
+        {
+            context.Response.Redirect("/no-access");
+            context.HandleResponse();
+            return;
+        }
+        context.Properties!.Items[Began] = $"{DateTimeOffset.UtcNow:O}";
+        // The cookie travels with every request, so it has only what is needed.
+        var claims = new List<Claim> { new("iss", user.FindFirstValue("iss")!), new("sub", user.FindFirstValue("sub")!) };
+        if (user.FindFirstValue("name") is { } name)
+            claims.Add(new Claim("name", Cut(name)));
+        if (user.FindFirstValue("preferred_username") is { } userName)
+            claims.Add(new Claim("preferred_username", Cut(userName)));
+        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
 
     /// <summary>

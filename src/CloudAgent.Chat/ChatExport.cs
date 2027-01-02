@@ -18,26 +18,7 @@ public static class ChatExport
                     text.Append($"\n- Attached: {file.Name}\n");
                 text.Append("\n## Agent\n");
             }
-            var wasStep = false;
-            foreach (var part in turn.Work.Concat(turn.Parts))
-            {
-                // One list for steps in a row.
-                if (!wasStep || part is not StepsPart)
-                    text.Append('\n');
-                wasStep = part is StepsPart;
-                switch (part)
-                {
-                    case TextPart { Item.Data: AgentText said }:
-                        text.Append($"{said.Text.Trim()}\n");
-                        break;
-                    case AskingPart { Item.Data: Asking asking }:
-                        text.Append($"**{asking.Text.Trim()}**\n\n{Words.Of(asking)}\n");
-                        break;
-                    case StepsPart steps:
-                        AddSteps(text, steps.Steps, "");
-                        break;
-                }
-            }
+            AddParts(text, turn.Work.Concat(turn.Parts));
             if (turn.End is { Data: TurnEnded { Reason: not TurnEnd.Done } end } && !turn.HasOnlyWaited)
                 text.Append($"\n*{Words.Of(end).Title}*\n");
         }
@@ -47,6 +28,30 @@ public static class ChatExport
     /// <summary>Only what the agent has written.</summary>
     public static string AnswerOf(ChatTurn turn) => string.Join("\n\n", turn.Work.Concat(turn.Parts)
         .OfType<TextPart>().Select(p => p.Item.Data).OfType<AgentText>().Select(t => t.Text.Trim())) + "\n";
+
+    private static void AddParts(StringBuilder text, IEnumerable<TurnPart> parts)
+    {
+        var wasStep = false;
+        foreach (var part in parts)
+        {
+            // One list for steps in a row.
+            if (!wasStep || part is not StepsPart)
+                text.Append('\n');
+            wasStep = part is StepsPart;
+            switch (part)
+            {
+                case TextPart { Item.Data: AgentText said }:
+                    text.Append($"{said.Text.Trim()}\n");
+                    break;
+                case AskingPart { Item.Data: Asking asking }:
+                    text.Append($"**{asking.Text.Trim()}**\n\n{Words.Of(asking)}\n");
+                    break;
+                case StepsPart steps:
+                    AddSteps(text, steps.Steps, "");
+                    break;
+            }
+        }
+    }
 
     private static void AddSteps(StringBuilder text, IReadOnlyList<ChatStep> steps, string indent)
     {

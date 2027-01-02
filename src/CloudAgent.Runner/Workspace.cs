@@ -157,11 +157,11 @@ internal sealed class Workspace(RunnerSettings settings)
 
     private static SafeFileHandle? OpenAny(string path)
     {
-        // Without waiting: opening a pipe would otherwise block until somebody writes into it.
-        const int readOnly = 0, dontWait = 0x800, closeOnExec = 0x80000;
+        // Only for reading, because nothing says otherwise. Without waiting: opening a pipe would block until somebody writes into it.
+        const int dontWait = 0x800, closeOnExec = 0x80000;
         if (path.Contains('\0'))
             return null;
-        var handle = open(path, readOnly | dontWait | closeOnExec);
+        var handle = open(path, dontWait | closeOnExec);
         return handle < 0 ? null : new SafeFileHandle(handle, ownsHandle: true);
     }
 

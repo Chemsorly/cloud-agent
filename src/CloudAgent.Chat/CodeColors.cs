@@ -34,19 +34,7 @@ internal static partial class CodeColors
 
     public static string ToHtml(string code, string? language)
     {
-        var (pattern, keywords) = language?.ToLowerInvariant() switch
-        {
-            null or "" or "text" or "txt" or "plain" or "console" or "output" or "md" or "markdown" => (null, Keywords),
-            "html" or "xml" or "svg" or "csproj" or "xaml" or "razor" => (Markup(), Keywords),
-            "sql" or "psql" or "postgresql" => (Dashes(), SqlKeywords),
-            "lua" or "haskell" or "hs" => (Dashes(), Keywords),
-            "py" or "python" or "sh" or "bash" or "shell" or "zsh" or "yaml" or "yml" or "toml" or "ini" or "rb" or "ruby" or "ps1"
-                or "powershell" or "pwsh" or "dockerfile" or "docker" or "make" or "makefile" or "r" or "perl" or "conf" or "env" =>
-                (Hashes(), Keywords),
-            "css" or "scss" or "less" => (Slashes(), []),
-            "diff" or "patch" => (Patch(), []),
-            _ => (Slashes(), Keywords)
-        };
+        var (pattern, keywords) = RulesOf(language);
         if (pattern is null || code.Length > Most)
             return WebUtility.HtmlEncode(code);
 
@@ -65,6 +53,21 @@ internal static partial class CodeColors
         }
         return html.Append(WebUtility.HtmlEncode(code[last..])).ToString();
     }
+
+    /// <returns>No pattern for what has no colours.</returns>
+    private static (Regex? Pattern, HashSet<string> Keywords) RulesOf(string? language) => language?.ToLowerInvariant() switch
+    {
+        null or "" or "text" or "txt" or "plain" or "console" or "output" or "md" or "markdown" => (null, Keywords),
+        "html" or "xml" or "svg" or "csproj" or "xaml" or "razor" => (Markup(), Keywords),
+        "sql" or "psql" or "postgresql" => (Dashes(), SqlKeywords),
+        "lua" or "haskell" or "hs" => (Dashes(), Keywords),
+        "py" or "python" or "sh" or "bash" or "shell" or "zsh" or "yaml" or "yml" or "toml" or "ini" or "rb" or "ruby" or "ps1"
+            or "powershell" or "pwsh" or "dockerfile" or "docker" or "make" or "makefile" or "r" or "perl" or "conf" or "env" =>
+            (Hashes(), Keywords),
+        "css" or "scss" or "less" => (Slashes(), []),
+        "diff" or "patch" => (Patch(), []),
+        _ => (Slashes(), Keywords)
+    };
 
     private const string Common =
         """|(?<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<n>\b\d[\w.]*\b)|(?<w>\b[A-Za-z_]\w*\b)""";

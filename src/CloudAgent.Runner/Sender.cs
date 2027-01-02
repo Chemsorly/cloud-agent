@@ -54,36 +54,42 @@ internal sealed class Sender(ApiClient api, Chat chat, Pictures pictures, Guid s
 
             bool more;
             do
-            {
-                long[] handled;
-                TaskCompletionSource[] waiting;
-                lock (_lock)
-                {
-                    handled = [.. _handled];
-                    waiting = [.. _waiting];
-                    _handled.Clear();
-                    _waiting.Clear();
-                }
-                var (events, draft, contents) = chat.Take(MostEvents);
-                more = events.Count == MostEvents;
-                var sent = await pictures.ApplyAsync(events, contents, ct);
-
-                var json = ApiClient.Json(new RunnerBatch(startId, ++number, sent, draft, handled));
-                foreach (var secret in _secrets)
-                    json = json.Replace(secret, Mask, StringComparison.Ordinal);
-                var result = await api.SendBatchAsync(json, ct);
-
-                lock (_lock)
-                {
-                    _refused.UnionWith(result.Refused ?? []);
-                    if (more)
-                        _waiting.AddRange(waiting);
-                }
-                if (!more)
-                    foreach (var stored in waiting)
-                        stored.SetResult();
-            } while (more);
+                more = await SendBatchAsync(++number, ct);
+            while (more);
         }
+    }
+
+    /// <returns>True when there is more to send.</returns>
+    private async Task<bool> SendBatchAsync(long number, CancellationToken ct)
+    {
+        long[] handled;
+        TaskCompletionSource[] waiting;
+        lock (_lock)
+        {
+            handled = [.. _handled];
+            waiting = [.. _waiting];
+            _handled.Clear();
+            _waiting.Clear();
+        }
+        var (events, draft, contents) = chat.Take(MostEvents);
+        var more = events.Count == MostEvents;
+        var sent = await pictures.ApplyAsync(events, contents, ct);
+
+        var json = ApiClient.Json(new RunnerBatch(startId, number, sent, draft, handled));
+        foreach (var secret in _secrets)
+            json = json.Replace(secret, Mask, StringComparison.Ordinal);
+        var result = await api.SendBatchAsync(json, ct);
+
+        lock (_lock)
+        {
+            _refused.UnionWith(result.Refused ?? []);
+            if (more)
+                _waiting.AddRange(waiting);
+        }
+        if (!more)
+            foreach (var stored in waiting)
+                stored.SetResult();
+        return more;
     }
 
     private static void Signal(SemaphoreSlim semaphore)
