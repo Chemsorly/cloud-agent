@@ -140,7 +140,21 @@ public sealed class LoginTests
 
         Assert.DoesNotContain("envFrom", await cluster.KubectlAsync("get", "pod", $"session-{session}", "-o", "yaml"));
         Assert.DoesNotContain("login-of-the-installation", await cluster.InSessionAsync(session, "env; grep -r login-of-the-installation /drive"));
-        Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--tail=-1"));
+        // Another test ends a Controller, and the next one has no log until it has started.
+        var logs = "";
+        await cluster.UntilAsync("all logs can be read", async () =>
+        {
+            try
+            {
+                logs = await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--all-containers", "--tail=-1");
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        });
+        Assert.DoesNotContain("login-of-the-installation", logs);
         Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", $"session-{session}"));
     }
 }
