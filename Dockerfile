@@ -58,8 +58,10 @@ ENTRYPOINT ["/opt/cloud-agent/dotnet/dotnet", "/opt/cloud-agent/runner/cloud-age
 
 FROM session AS session-claude
 COPY --from=claude --chown=0:0 / /opt/claude-agent-acp/
+# Newer models only get the tools for the list of tasks when they are switched on, and the chat shows that list.
 ENV AGENT_COMMAND=/opt/claude-agent-acp/claude-agent-acp \
     CLAUDE_AGENT_ACP_PROTOCOL=v1 \
+    CLAUDE_CODE_ENABLE_TODO_TOOLS=1 \
     DISABLE_UPDATES=1 \
     DISABLE_AUTOUPDATER=1
 # The last layer: an update of ours loads only this one.
