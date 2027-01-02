@@ -1,0 +1,6 @@
+{
+  "entries": [
+    { "seq": 1, "time": "2027-01-01T20:59:20+00:00", "turn": 1, "type": "tasks", "data": { "tasks": [ { "text": "Read the files", "state": "done" }, { "text": "Running the tests", "state": "inProgress" }, { "text": "Write the report", "state": "open" } ] } }
+  ],
+  "calls": {}
+}

@@ -71,6 +71,7 @@ else
         {
             <Note Kind="bad" Title="@_problem" />
         }
+        <ChatState Tasks="_feed.Log.Tasks" Usage="_feed.Log.Usage" />
         <Composer Text="@_text" TextChanged="KeepAsync" OnSend="SendAsync" OnStop="IsBusy ? _stop : default" Files="_files"
                   Placeholder="@(IsBusy ? "Add something, it is sent after this turn" : $"Message {SessionWords.AgentName(session.Agent)}")">
             <ModelPicks Agent="AgentOf(session)" Value="session.Model"
