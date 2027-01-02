@@ -19,7 +19,7 @@
         {
             <section>
                 <h3>Logins</h3>
-                <p class="muted">An agent works with your own login. Without one it gets the login of the installation, if there is one.</p>
+                <p class="muted">Sessions use your own login, or else the installation's.</p>
                 <ul class="items">
                     @foreach (var agent in offer.Agents)
                     {
@@ -272,7 +272,7 @@
     private static string? Describe(AgentLogin? login) => login?.Source switch
     {
         LoginSource.Own => $"{KindName(login.Kind)}, yours since {login.SetAt?.ToLocalTime():d MMM yyyy}",
-        LoginSource.Installation => "The login of the installation",
+        LoginSource.Installation => "Sessions use the installation's login",
         LoginSource.None => "No login, so its sessions can't start",
         _ => null
     };

@@ -25,7 +25,7 @@ public sealed class AgentLoginTests(Sleepy fixture) : PageTests, IClassFixture<S
         Assert.Equal(installation, await LoginsOfAsync(session.FirstPrompt));
 
         var page = await OpenPageAsync($"{_system.Address}/settings", session.User, phone: phone);
-        await Expect(page.GetByText("The login of the installation", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Sessions use the installation's login", new() { Exact = true })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Add a login for Claude" }).ClickAsync();
         var dialog = page.GetByRole(AriaRole.Dialog);
         await Expect(dialog.GetByText("claude setup-token")).ToBeVisibleAsync();
@@ -50,7 +50,7 @@ public sealed class AgentLoginTests(Sleepy fixture) : PageTests, IClassFixture<S
         await page.Locator(".pop").GetByText("Login", new() { Exact = true }).ClickAsync();
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove your login for Claude" }).ClickAsync();
-        await Expect(page.GetByText("The login of the installation", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Sessions use the installation's login", new() { Exact = true })).ToBeVisibleAsync();
         await _system.UntilStateAsync(session, SessionState.Asleep);
         Assert.Equal(installation, await LoginsOfAsync(await session.PromptAsync("logins")));
     }
