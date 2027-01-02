@@ -79,15 +79,13 @@ kubectl -n cloud-agent get secret cloud-agent-admin -o jsonpath='{.data.password
 ```
 
 **Keep a copy of the master key**, outside of the cluster. Variables, tokens and logins from the settings page are encrypted with it.
-Without it, a backup of the database can't be read completely: they have to be entered again.
 
 ```sh
 kubectl -n cloud-agent get secret cloud-agent-keys -o jsonpath='{.data.master-key}' | base64 -d
 ```
 
-The chart makes the keys once. It never changes them, and they stay when it is uninstalled, but not when the namespace is deleted. To install it
-again somewhere else with the same database, first make the secret `cloud-agent-keys` there, with your copy as `master-key` and a new random
-value as `controller-key`. A secret with another name goes into `keys.existingSecret`.
+The chart makes the keys once. It never changes them, and they stay when it is uninstalled, but not when the namespace is deleted: see
+[Backup and recovery](#backup-and-recovery). A secret with another name goes into `keys.existingSecret`.
 
 Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yaml): limits, defaults, storage, sudo, metrics.
 
@@ -179,9 +177,65 @@ docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.7 verify \
 The same for `cloud-agent-controller-latest` and `cloud-agent-session-claude-latest`. A version is signed with its tag: for
 `cloud-agent-api-1.2.3`, put `refs/tags/v1.2.3` in place of `refs/heads/main`.
 
+## Backup and recovery
+
+| What | What is in it |
+|---|---|
+| The database | Chats, the list of sessions, settings. Variables, tokens and logins in it are encrypted |
+| The drives, one per session | The files, and the memory of the agent: without it, it doesn't know what was said |
+| The master key | Opens what is encrypted in the database |
+
+Back up the database and the drives with the tools of your database and your storage, to a place **outside of the cluster**, and keep a copy of the
+master key. The other secrets can be made again. Back up the database first and the drives after it: a drive may be newer than the database, but
+a session without a drive starts with an empty one.
+
+### Get it back
+
+Do this in the given order. What is there already can be left out:
+
+1. **Stop API and Controller**, if they run: `kubectl -n cloud-agent scale deployment cloud-agent-api cloud-agent-controller --replicas 0`
+2. **The secrets:** `cloud-agent-keys` with your copy as `master-key` and any long random value as `controller-key`, and those you have made
+   yourself.
+3. **The database.**
+4. **The drives.** Each is a volume claim with the name and the labels below. Many backup tools bring them back like that. By hand: create the
+   claim, and copy the files into it with a pod that runs as user 1000.
+5. **The chart**, with the same values as before. If it was only stopped: the same `scale` with `--replicas 2`.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: session-<id>
+  labels: { app.kubernetes.io/name: cloud-agent-session, cloud-agent/session: <id> }
+```
+
+The drives have to be there before the chart: a session that was awake starts at once, and gets a new, empty drive under the same name.
+
+### When only one thing is lost
+
+- **The database, without a copy:** restart the API, it makes a new one. All chats and settings are gone. The drives stay, and nothing uses
+  them any more. To get files out of one, start a pod that runs as user 1000 and mounts the claim. Nothing but the files in it says whose it is.
+- **The database, with an older copy:** sessions go on where the copy ends, and the agent still knows more than the chat shows. Sessions that
+  were made later are missing, their drives stay. Sessions that were deleted later are in the list again, with an empty drive.
+- **A drive:** the chat is still there. With the next message, the session gets an empty drive, and the agent doesn't know the chat.
+- **The master key:** if there is a copy, put it back. Without one, everybody signs in again and enters variables, tokens and logins again. As
+  long as the old values are in the database, sessions and the settings page don't work. This removes them, and the old keys of the sessions. What is
+  running is interrupted. **It also deletes the instructions and the MCP servers of everybody:**
+
+```sql
+delete from settings;
+delete from logins where id is not null;
+```
+
+```sh
+kubectl -n cloud-agent delete pod,secret -l app.kubernetes.io/name=cloud-agent-session
+```
+
+**Forgotten pods.** A pod of a session that isn't in the database any more runs on. After the first two cases, delete all pods of sessions once. Those
+that are still needed start again: `kubectl -n cloud-agent delete pod -l app.kubernetes.io/name=cloud-agent-session`
+
 ## Keep it running
 
-- **Backup:** the database has the chats, the drives have the files. Take snapshots of both, and keep a copy of the master key.
 - **Updates:** API and Controller are replaced one by one. Sessions that are at work go on with their old image, and get the new one after their next sleep.
 - **Metrics:** with `metrics.otlpEndpoint` set, the API reports through OpenTelemetry:
 
