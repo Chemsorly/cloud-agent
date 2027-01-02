@@ -118,7 +118,7 @@ jobs:
         env:
           NAME: cloud-agent.local/cloud-agent:cloud-agent
         run: |
-          for target in api controller session session-claude; do
+          for target in api controller session session-claude session-opencode; do
             docker build --quiet --target $target --tag $NAME-$target-test .
           done
           docker build --quiet --file tests/CloudAgent.FakeAgent/Dockerfile --tag $NAME-session-fake-test \

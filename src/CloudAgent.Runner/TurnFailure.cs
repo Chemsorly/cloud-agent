@@ -24,10 +24,13 @@ internal static class TurnFailure
     };
 
     /// <summary>A server that is busy for a moment has the same code and a similar text, but names no limit.</summary>
-    private static bool IsLimit(Exception error) =>
-        (error as AcpErrorException)?.ErrorData?.ToNode() is { } data && data.Text("errorKind") is not null
+    private static bool IsLimit(Exception error)
+    {
+        var data = (error as AcpErrorException)?.ErrorData?.ToNode();
+        return data.Text("errorKind") is not null
             ? data.Text("meterId") is not null
-            : Has(error, Limit);
+            : data.Text("errorName") == "provider.quota" || Has(error, Limit);
+    }
 
     private static bool Has(Exception error, string[] texts) =>
         texts.Any(t => error.Message.Contains(t, StringComparison.OrdinalIgnoreCase));

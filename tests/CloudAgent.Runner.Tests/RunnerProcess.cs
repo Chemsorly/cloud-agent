@@ -64,7 +64,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
         {
             lock (_lock)
                 Starts.Add(start.StartId);
-            return new RunnerSession(Session, "claude", _turns, new Machine(1, 2, 1024, 1536, 7, false), Model, Settings, Login);
+            return new RunnerSession(Session, Agent, _turns, new Machine(1, 2, 1024, 1536, 7, false), Model, Settings, Login);
         });
         _api.MapPost(Routes.RunnerBatches, (RunnerBatch batch) =>
         {
@@ -123,6 +123,7 @@ internal sealed class RunnerProcess : IAsyncDisposable
     public string Address => $"http://localhost:{_port}";
     public string Drive { get; } = Directory.CreateTempSubdirectory("drive-").FullName;
     public bool Away { get; set; }
+    public string Agent { get; set; } = "claude";
     public ModelChoice? Model { get; set; }
     public UserSettings? Settings { get; set; }
 

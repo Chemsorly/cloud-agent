@@ -92,6 +92,9 @@ agents:
     # The login for everybody who has none of their own. All values of this secret become variables of the agent, for example
     # CLAUDE_CODE_OAUTH_TOKEN. After a change, the API has to be restarted. Empty: everybody needs their own.
     loginSecret: ""
+  # OpenCode, with Command Code as its provider. Without this, people only see Claude. Its login is COMMANDCODE_API_KEY.
+  # opencode:
+  #   loginSecret: ""
 
 sessions:
   # Without activity a session falls asleep. The next prompt wakes it up again.
