@@ -1,7 +1,6 @@
 image: { repository: cloud-agent.local/cloud-agent, tag: test, pullPolicy: Never }
 agents: { claude: { image: "cloud-agent.local/cloud-agent:cloud-agent-session-fake-test", loginSecret: claude } }
 database: { host: postgres, name: postgres, existingSecret: database }
-keys: { existingSecret: keys }
-# Without a login server, so the chart makes the password. The tests of the login are in CloudAgent.System.Tests.
+# Without names for the keys and without a login server, so the chart makes the keys and the password. The tests of the login are in CloudAgent.System.Tests.
 address: http://localhost
 sessions: { root: { allowed: true } }

@@ -99,23 +99,30 @@ public sealed class SecretTests
     private const string SignIn = "wget -q -O /dev/null --header 'X-Cloud-Agent: 1' --header 'Content-Type: application/json'";
 
     [Fact]
-    public async Task The_chart_makes_a_password_once_and_it_signs_in()
+    public async Task The_chart_makes_keys_and_a_password_once_and_it_signs_in()
     {
         var cluster = await Cluster.Shared;
-        async Task<string> PasswordAsync() => Encoding.UTF8.GetString(Convert.FromBase64String(
-            await cluster.KubectlAsync("get", "secret", "cloud-agent-admin", "-o", "jsonpath={.data.password}")));
-        var password = await PasswordAsync();
-        Assert.Equal(64, password.Length);
+        async Task<string> ValueAsync(string secret, string key) => Encoding.UTF8.GetString(Convert.FromBase64String(
+            await cluster.KubectlAsync("get", "secret", secret, "-o", $"jsonpath={{.data.{key}}}")));
+        async Task<string[]> ValuesAsync() =>
+        [
+            await ValueAsync("cloud-agent-admin", "password"), await ValueAsync("cloud-agent-keys", "master-key"),
+            await ValueAsync("cloud-agent-keys", "controller-key")
+        ];
+        var values = await ValuesAsync();
+        Assert.Equal(3, values.Distinct().Count());
+        Assert.All(values, value => Assert.Equal(64, value.Length));
 
         // As with an upgrade.
         await cluster.KubectlAsync("delete", "job", "cloud-agent-secrets");
         await cluster.KubectlAsync("apply", "-f", "/tmp/chart.yaml");
         await cluster.KubectlAsync("wait", "--for=condition=complete", "job/cloud-agent-secrets", "--timeout=60s");
-        Assert.Contains("stays as it is", await cluster.KubectlAsync("logs", "job/cloud-agent-secrets"));
-        Assert.Equal(password, await PasswordAsync());
+        foreach (var container in new[] { "admin", "keys" })
+            Assert.Contains("stays as it is", await cluster.KubectlAsync("logs", "job/cloud-agent-secrets", "-c", container));
+        Assert.Equal(values, await ValuesAsync());
 
         var api = (await cluster.KubectlAsync("get", "service", "cloud-agent", "-o", "jsonpath={.spec.clusterIP}")).Trim();
-        await cluster.RunAsync("sh", "-c", $"{SignIn} --post-data '{{\"password\":\"{password}\"}}' http://{api}/api/sign-in");
+        await cluster.RunAsync("sh", "-c", $"{SignIn} --post-data '{{\"password\":\"{values[0]}\"}}' http://{api}/api/sign-in");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             cluster.RunAsync("sh", "-c", $"{SignIn} --post-data '{{\"password\":\"wrong\"}}' http://{api}/api/sign-in"));
     }
@@ -133,7 +140,21 @@ public sealed class LoginTests
 
         Assert.DoesNotContain("envFrom", await cluster.KubectlAsync("get", "pod", $"session-{session}", "-o", "yaml"));
         Assert.DoesNotContain("login-of-the-installation", await cluster.InSessionAsync(session, "env; grep -r login-of-the-installation /drive"));
-        Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--tail=-1"));
+        // Another test ends a Controller, and the next one has no log until it has started.
+        var logs = "";
+        await cluster.UntilAsync("all logs can be read", async () =>
+        {
+            try
+            {
+                logs = await cluster.KubectlAsync("logs", "-l", "app.kubernetes.io/part-of=cloud-agent", "--all-containers", "--tail=-1");
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        });
+        Assert.DoesNotContain("login-of-the-installation", logs);
         Assert.DoesNotContain("login-of-the-installation", await cluster.KubectlAsync("logs", $"session-{session}"));
     }
 }

@@ -1,4 +1,4 @@
-# Secrets are only named here. The chart creates one of them itself, if it isn't named: the password of the local account.
+# Secrets are only named here. The chart creates two of them itself, if they aren't named: the keys, and the password of the local account.
 
 # What browsers have in their address bar. Empty: https and the host of the ingress.
 address: ""
@@ -66,7 +66,9 @@ database:
 
 keys:
   # Two long random values. The first one needs at least 32 characters. If it changes, running runners lose their access,
-  # everybody has to sign in again, and stored variables and tokens have to be entered anew.
+  # everybody has to sign in again, and stored variables, tokens and logins have to be entered anew. So keep a copy of it.
+  # Empty: the chart creates the secret "cloud-agent-keys", if it isn't there. It never changes or deletes it. Don't empty this later:
+  # with a secret of another name, that would be a new key.
   existingSecret: ""
   masterKeyKey: master-key
   controllerKeyKey: controller-key

@@ -15,19 +15,16 @@ There is one account, `admin`, with a password. That is enough for one person. F
 
 ## Secrets
 
-The chart only names them. Only the password of `admin` it makes itself.
+The chart only names them. Only the keys and the password of `admin` it makes itself.
 
 ```sh
 kubectl create namespace cloud-agent
 # The Controller may create pods. This keeps it from creating one with rights on the node.
 kubectl label namespace cloud-agent pod-security.kubernetes.io/enforce=baseline
-kubectl -n cloud-agent create secret generic cloud-agent-keys \
-  --from-literal=master-key="$(openssl rand -hex 32)" --from-literal=controller-key="$(openssl rand -hex 32)"
 ```
 
 | Secret | Keys | Content |
 |---|---|---|
-| `cloud-agent-keys` | `master-key`, `controller-key` | Random, the first with at least 32 characters |
 | `cloud-agent-database` | `username`, `password` | |
 | `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Only for a login of the installation. Every key becomes a variable of the agent |
 
@@ -37,8 +34,6 @@ Put the value of each into a file without a line break at its end, so it isn't i
 kubectl -n cloud-agent create secret generic cloud-agent-database --from-file=username=db-user --from-file=password=db-password
 kubectl -n cloud-agent create secret generic cloud-agent-claude --from-file=CLAUDE_CODE_OAUTH_TOKEN=claude-token
 ```
-
-**Keep a copy of the master key.** Variables, tokens and logins from the settings page are encrypted with it. With another key they have to be entered again.
 
 ## Logins for the agent
 
@@ -66,8 +61,6 @@ ingress:
 database:
   host: postgres.example.com
   existingSecret: cloud-agent-database
-keys:
-  existingSecret: cloud-agent-keys
 agents:
   claude:
     loginSecret: cloud-agent-claude
@@ -84,6 +77,17 @@ Then read the password, and sign in as `admin`:
 ```sh
 kubectl -n cloud-agent get secret cloud-agent-admin -o jsonpath='{.data.password}' | base64 -d
 ```
+
+**Keep a copy of the master key**, outside of the cluster. Variables, tokens and logins from the settings page are encrypted with it.
+Without it, a backup of the database can't be read completely: they have to be entered again.
+
+```sh
+kubectl -n cloud-agent get secret cloud-agent-keys -o jsonpath='{.data.master-key}' | base64 -d
+```
+
+The chart makes the keys once. It never changes them, and they stay when it is uninstalled, but not when the namespace is deleted. To install it
+again somewhere else with the same database, first make the secret `cloud-agent-keys` there, with your copy as `master-key` and a new random
+value as `controller-key`. A secret with another name goes into `keys.existingSecret`.
 
 Everything else is explained in [`values.yaml`](../charts/cloud-agent/values.yaml): limits, defaults, storage, sudo, metrics.
 
@@ -177,7 +181,7 @@ The same for `cloud-agent-controller-latest` and `cloud-agent-session-claude-lat
 
 ## Keep it running
 
-- **Backup:** the database has the chats, the drives have the files. Take snapshots of both.
+- **Backup:** the database has the chats, the drives have the files. Take snapshots of both, and keep a copy of the master key.
 - **Updates:** API and Controller are replaced one by one. Sessions that are at work go on with their old image, and get the new one after their next sleep.
 - **Metrics:** with `metrics.otlpEndpoint` set, the API reports through OpenTelemetry:
 

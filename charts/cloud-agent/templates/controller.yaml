@@ -29,7 +29,7 @@ spec:
           env:
             - { name: ApiUrl, value: "http://cloud-agent-internal.{{ .Release.Namespace }}.svc:8081" }
             - name: ControllerKey
-              valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
+              valueFrom: { secretKeyRef: { name: {{ include "cloud-agent.keys" . }}, key: {{ .Values.keys.controllerKeyKey }} } }
             - { name: Namespace, value: {{ .Release.Namespace }} }
             {{- include "cloud-agent.limit" . | nindent 12 }}
             - { name: TemporaryDiskGi, value: {{ .Values.sessions.temporaryDiskGi | quote }} }

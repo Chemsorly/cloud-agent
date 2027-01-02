@@ -5,11 +5,6 @@ stringData: { username: postgres, password: only-for-this-test }
 ---
 apiVersion: v1
 kind: Secret
-metadata: { name: keys }
-stringData: { master-key: master-key-for-tests-with-32-characters, controller-key: controller-key-for-tests }
----
-apiVersion: v1
-kind: Secret
 metadata: { name: claude }
 stringData: { CLAUDE_CODE_OAUTH_TOKEN: login-of-the-installation }
 ---
