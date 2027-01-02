@@ -23,8 +23,8 @@ internal static class SessionTurns
             "select type, data from events where session = $1 and turn = $2 and type = 'tool' order by seq", [session.Id, turn],
             r => (ToolCall)new Entry(turn, r.Get<string>("type")!, r.Json<System.Text.Json.JsonElement>("data")).Read()!, ct);
 
-        foreach (var text in draft.Where(d => d is AgentText or AgentThought))
-            session.Append(turn, text!);
+        foreach (var item in draft.Where(d => d is AgentText or AgentThought or TaskList))
+            session.Append(turn, item!);
         // The last state of each call: the draft is newer than the log.
         foreach (var tool in tools.Concat(draft.OfType<ToolCall>()).GroupBy(t => t.Id).Select(calls => calls.Last()))
             if (tool.State == ToolState.Running)

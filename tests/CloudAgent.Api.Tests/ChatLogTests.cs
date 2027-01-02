@@ -98,6 +98,25 @@ public sealed class ChatLogTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_new_start_keeps_the_list_of_tasks()
+    {
+        var session = await api.NewSessionAsync();
+        var tasks = new TaskList([new AgentTask("Read", TaskState.Done), new AgentTask("Run", TaskState.InProgress)]);
+        await session.BeginTurnAsync();
+        await session.SendAsync(session.Batch() with { Draft = [new Entry(1, "tasks", tasks.ToJson())] });
+        var logged = (await session.LogAsync()).Count;
+
+        var started = await session.StartRunnerAsync();
+        await session.StartRunnerAsync(session.StartId);
+
+        Assert.Equal(1, started.LastTurn);
+        var entries = (await session.LogAsync()).Skip(logged).Select(e => e.Read()).ToList();
+        Assert.Equal(tasks.Tasks, Assert.IsType<TaskList>(entries[0]).Tasks);
+        Assert.Equal(new TurnEnded(TurnEnd.Interrupted), entries[1]);
+        Assert.Equal(SessionState.Ready, (await session.InfoAsync()).State);
+    }
+
+    [Fact]
     public async Task A_runner_that_was_replaced_can_not_write()
     {
         var session = await api.NewSessionAsync();

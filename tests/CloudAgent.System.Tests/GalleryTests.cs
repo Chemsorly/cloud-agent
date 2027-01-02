@@ -48,6 +48,14 @@ public sealed class GalleryTests : PageTests
         Assert.Equal(0, await page.EvaluateAsync<int>("document.documentElement.scrollWidth - document.documentElement.clientWidth"));
     }
 
+    [Fact]
+    public async Task The_state_line_is_in_the_gallery()
+    {
+        var page = await OpenPageAsync(_gallery.Address, null);
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync("2 of 5 done · Running the tests");
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 12 %");
+    }
+
     [Theory, InlineData("chromium"), InlineData("webkit")]
     public async Task A_long_chat_opens_at_the_end_and_stays_where_somebody_reads(string browser)
     {

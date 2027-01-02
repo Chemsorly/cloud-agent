@@ -389,6 +389,163 @@ public sealed class AppTests(WithoutRunners fixture) : PageTests, IClassFixture<
             await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-{name}-{(phone ? "phone" : "desktop")}-{colors}") });
         }
     }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task The_tasks_and_the_context_are_shown_above_the_input(bool phone)
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}", phone: phone);
+        await Expect(page.Locator(".state")).ToHaveCountAsync(0);
+
+        var tasks = new TaskList(
+        [
+            new AgentTask("Read the files", TaskState.Done),
+            new AgentTask("Write the report", TaskState.Open),
+            new AgentTask("Running the tests", TaskState.InProgress)
+        ]);
+        await session.SendAsync(session.Batch() with
+        {
+            Draft =
+            [
+                new Entry(1, "tasks", tasks.ToJson()),
+                new Entry(1, "usage", new Usage(120_000, 1_000_000).ToJson())
+            ]
+        });
+
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync("1 of 3 done · Running the tests");
+        await Expect(page.Locator(".state summary .icon-line path"))
+            .ToHaveAttributeAsync("d", "M4 6l1.500 1.500L8 5M4 12l1.500 1.500L8 11M4 18l1.500 1.500L8 17M11 6.500h9M11 12.500h9M11 18.500h9");
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 12 %");
+        await Expect(page.Locator(".state .context")).ToHaveAttributeAsync("title", "120,000 of 1,000,000 tokens");
+        Assert.Equal("context num", await page.Locator(".state .context").GetAttributeAsync("class"));
+
+        await page.Locator(".state summary").ClickAsync();
+        await Expect(page.Locator(".state li")).ToHaveCountAsync(3);
+        await Expect(page.Locator(".state li span")).ToHaveTextAsync(["Read the files", "Write the report", "Running the tests"]);
+        await Expect(page.Locator(".state li i")).ToHaveTextAsync(["✓", "○", "●"]);
+        await Expect(page.Locator(".state li i").Nth(0)).ToHaveAttributeAsync("aria-label", "Done");
+        await Expect(page.Locator(".state li i").Nth(1)).ToHaveAttributeAsync("aria-label", "Open");
+        await Expect(page.Locator(".state li i").Nth(2)).ToHaveAttributeAsync("aria-label", "In progress");
+
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+        await page.ScreenshotAsync(new() { Path = Pictures.PathOf($"app-tasks-{(phone ? "phone" : "desktop")}") });
+
+        var updated = new TaskList(
+        [
+            new AgentTask("Read the files", TaskState.Done),
+            new AgentTask("Check the output", TaskState.Done),
+            new AgentTask("Write the report", TaskState.Open),
+            new AgentTask("Ask for review", TaskState.Open)
+        ]);
+        await session.SendAsync(session.Batch() with
+        {
+            Draft =
+            [
+                new Entry(1, "tasks", updated.ToJson()),
+                new Entry(1, "usage", new Usage(120_000, 1_000_000).ToJson())
+            ]
+        });
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync("2 of 4 done · Write the report");
+        await Expect(page.Locator(".state")).ToHaveCountAsync(1);
+
+        var allDone = new TaskList(
+        [
+            new AgentTask("Read the files", TaskState.Done),
+            new AgentTask("Write the report", TaskState.Done),
+            new AgentTask("Running the tests", TaskState.Done)
+        ]);
+        await session.SendAsync(Event(1, allDone), Event(1, new TurnEnded(TurnEnd.Done)));
+        await Expect(page.Locator(".state .what")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 12 %");
+    }
+
+    [Fact]
+    public async Task Task_text_is_shown_as_text_and_not_as_markup()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        const string text = "<b>Bold</b> & <img src=x>";
+        var tasks = new TaskList([new AgentTask(text, TaskState.Open)]);
+        await session.SendAsync(session.Batch() with
+        {
+            Draft = [new Entry(1, "tasks", tasks.ToJson())]
+        });
+
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync($"0 of 1 done · {text}");
+        await page.Locator(".state summary").ClickAsync();
+        await Expect(page.Locator(".state li span")).ToHaveTextAsync(text);
+        await Expect(page.Locator(".state b, .state img")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Tasks_are_shown_without_a_known_context_size()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+        var tasks = new TaskList([new AgentTask("Read the files", TaskState.Open)]);
+        await session.SendAsync(session.Batch() with
+        {
+            Draft = [new Entry(1, "tasks", tasks.ToJson())]
+        });
+
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync("0 of 1 done · Read the files");
+        await Expect(page.Locator(".state .context")).ToHaveCountAsync(0);
+
+        await session.SendAsync(session.Batch() with
+        {
+            Draft =
+            [
+                new Entry(1, "tasks", tasks.ToJson()),
+                new Entry(1, "usage", new Usage(100, 0).ToJson())
+            ]
+        });
+        await Expect(page.Locator(".state .what")).ToHaveTextAsync("0 of 1 done · Read the files");
+        await Expect(page.Locator(".state .context")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task The_context_line_rounds_down_and_warns_from_eighty_percent()
+    {
+        var session = await _system.NewSessionAsync();
+        await session.BeginTurnAsync();
+        var page = await OpenAsync(session.User, $"s/{session.Id}");
+
+        await Send(new Entry(1, "usage", new Usage(119_999, 1_000_000).ToJson()));
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 11 %");
+        await ExpectNoHigh();
+
+        await Send(new Entry(1, "usage", new Usage(790_000, 1_000_000).ToJson()));
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 79 %");
+        await ExpectNoHigh();
+
+        await Send(new Entry(1, "usage", new Usage(800_000, 1_000_000).ToJson()));
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 80 %");
+        Assert.Contains("high", (await page.Locator(".state .context").GetAttributeAsync("class"))!.Split(' '));
+
+        await Send(new Entry(1, "usage", new Usage(1_500_000, 1_000_000).ToJson()));
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 100 %");
+        await Expect(page.Locator(".state .context")).ToHaveAttributeAsync("title", "1,500,000 of 1,000,000 tokens");
+
+        await Send(new Entry(1, "usage", new Usage(0, 1_000_000).ToJson()));
+        await Expect(page.Locator(".state .context")).ToHaveTextAsync("Context 0 %");
+        await ExpectNoHigh();
+
+        await Send(new Entry(1, "usage", new Usage(100, 0).ToJson()));
+        await Expect(page.Locator(".state")).ToHaveCountAsync(0);
+
+        await Send(new Entry(1, "tasks", new TaskList([]).ToJson()), new Entry(1, "usage", new Usage(100, 0).ToJson()));
+        await Expect(page.Locator(".state")).ToHaveCountAsync(0);
+
+        async Task Send(params Entry[] draft) => await session.SendAsync(session.Batch() with { Draft = draft });
+
+        async Task ExpectNoHigh()
+        {
+            Assert.DoesNotContain("high", (await page.Locator(".state .context").GetAttributeAsync("class"))!.Split(' '));
+        }
+    }
 }
 
 /// <summary>What the cluster reports.</summary>

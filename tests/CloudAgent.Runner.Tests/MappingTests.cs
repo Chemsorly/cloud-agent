@@ -375,6 +375,97 @@ public sealed class MappingTests
         }
     }
 
+    [Fact]
+    public void The_list_of_tasks_is_a_draft_until_the_turn_ends()
+    {
+        var chat = NewChat("claude");
+        Play(chat, "claude/tasks");
+
+        var (events, draft, _) = chat.Take(1000);
+        var taskList = Assert.Single(draft.Select(e => e.Read()).OfType<TaskList>());
+        Assert.Equal([TaskState.Done, TaskState.InProgress, TaskState.Open], taskList.Tasks.Select(t => t.State));
+        Assert.DoesNotContain(events.Select(e => e.Read()), e => e is TaskList or OtherMessage);
+
+        chat.EndTurn(TurnEnd.Done);
+        var log = Log(chat);
+        var logged = Assert.Single(log.OfType<TaskList>());
+        Assert.Equal(taskList.Tasks, logged.Tasks);
+        Assert.IsType<TurnEnded>(log[^1]);
+        Assert.True(log.IndexOf(logged) < log.IndexOf(log[^1]));
+        Assert.DoesNotContain(log, e => e is OtherMessage);
+        Assert.Empty(Draft(chat));
+
+        var muted = NewChat("claude", turn: false);
+        muted.Mute(true);
+        Play(muted, "claude/tasks");
+        Assert.Empty(Log(muted));
+        Assert.Empty(Draft(muted));
+    }
+
+    [Fact]
+    public void A_list_of_tasks_maps_an_unknown_status_to_open_and_logs_an_empty_list()
+    {
+        var chat = NewChat("claude");
+        Update(chat, """
+            {"sessionUpdate":"plan","entries":[
+              {"content":"A","status":"blocked"},{"content":"B"},{"content":"C","status":"in_progress"}]}
+            """);
+        var tasks = Assert.Single(Draft(chat).OfType<TaskList>());
+        Assert.Equal([TaskState.Open, TaskState.Open, TaskState.InProgress], tasks.Tasks.Select(t => t.State));
+
+        Update(chat, """{"sessionUpdate":"plan","entries":[]}""");
+        Assert.Empty(Assert.Single(Draft(chat).OfType<TaskList>()).Tasks);
+
+        chat.EndTurn(TurnEnd.Done);
+        Assert.Empty(Assert.Single(Log(chat).OfType<TaskList>()).Tasks);
+    }
+
+    [Fact]
+    public void A_list_of_tasks_outside_a_turn_goes_into_the_log_at_once()
+    {
+        var chat = NewChat("claude", turn: false);
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"Read","status":"pending"}]}""");
+
+        var tasks = Assert.Single(Log(chat).OfType<TaskList>());
+        Assert.Equal([new AgentTask("Read", TaskState.Open)], tasks.Tasks);
+        Assert.Empty(Draft(chat));
+    }
+
+    [Fact]
+    public void A_new_turn_clears_the_list_of_tasks_of_the_previous_one()
+    {
+        var chat = NewChat("claude");
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"Old","status":"pending"}]}""");
+        Assert.Single(Draft(chat).OfType<TaskList>());
+
+        chat.BeginTurn(2, new Prompt(Guid.NewGuid(), "Again"));
+        Assert.Empty(Draft(chat).OfType<TaskList>());
+    }
+
+    [Fact]
+    public void A_subagent_plan_does_not_replace_the_list_of_the_agent()
+    {
+        var chat = NewChat("claude");
+        Update(chat, """{"sessionUpdate":"plan","entries":[{"content":"Main","status":"in_progress"}]}""");
+        Update(chat, """
+            {"sessionUpdate":"plan","_meta":{"claudeCode":{"parentToolUseId":"c1"}},
+             "entries":[{"content":"Child","status":"completed"}]}
+            """);
+
+        var (events, draft, _) = chat.Take(1000);
+        var tasks = Assert.Single(draft.Select(e => e.Read()).OfType<TaskList>());
+        Assert.Equal([new AgentTask("Main", TaskState.InProgress)], tasks.Tasks);
+        Assert.DoesNotContain(events.Select(e => e.Read()), e => e is TaskList or OtherMessage);
+
+        var child = NewChat("claude", turn: false);
+        Update(child, """
+            {"sessionUpdate":"plan","_meta":{"claudeCode":{"parentToolUseId":"c1"}},
+             "entries":[{"content":"Child","status":"completed"}]}
+            """);
+        Assert.Empty(Log(child));
+        Assert.Empty(Draft(child));
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
