@@ -6,7 +6,7 @@ namespace CloudAgent.Runner.Agents;
 /// <summary>Claude Code through <c>claude-agent-acp</c>.</summary>
 internal sealed class ClaudeMapping : AgentMapping
 {
-    public override void WriteSettings(string home)
+    public override void WriteSettings(string home, IReadOnlyList<Variable> login)
     {
         var folder = Directory.CreateDirectory(Path.Combine(home, ".claude"));
         // No permission prompts: the pod is the protection. Transcripts are what a session continues from, so they stay.

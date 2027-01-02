@@ -78,7 +78,7 @@ internal sealed class Worker(
         }
         var mapping = AgentMapping.For(session.Agent);
         var user = session.Settings ?? UserSettings.Empty;
-        mapping.WriteSettings(settings.Home);
+        mapping.WriteSettings(settings.Home, session.Login);
         var environment = EnvironmentText.For(session, settings, RuntimeInformation.OSDescription, Architecture, TimeZoneInfo.Local.Id);
         // An agent whose system prompt can't be extended reads it with its rules.
         if (EnvironmentText.ForServers(user) is { } servers && mapping.AddToSystemPrompt(servers) is null)
@@ -87,7 +87,7 @@ internal sealed class Worker(
         // The longest first, in case one is a part of another. Short values would hide harmless text.
         string[] secrets =
         [
-            .. session.Login.Select(v => v.Value)
+            .. session.Login.Select(v => v.Value).Concat(session.Login.SelectMany(mapping.SecretsIn))
                 .Concat(user.Variables.Concat(user.Servers.SelectMany(s => s.Values ?? [])).Where(v => v.IsPlain != true)
                     .SelectMany(v => new[] { v.Value, v.Token() }))
                 .Append(settings.Key).OfType<string>().Distinct().Where(s => s.Length >= ShortestSecret).OrderByDescending(s => s.Length)
