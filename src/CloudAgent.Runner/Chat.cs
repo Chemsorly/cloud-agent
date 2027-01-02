@@ -25,6 +25,7 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
     private OpenText? _text;
     private Usage? _usage;
     private bool _usageLogged = true;
+    private TaskList? _tasks;
     private Account _account = new(LoginState.Unknown);
     private SessionChanged _session = new();
     private int? _turn;
@@ -39,6 +40,7 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         FinishText();
         foreach (var (id, _) in _calls.Where(c => c.Value.Last.State != ToolState.Running).ToList())
             _calls.Remove(id);
+        _tasks = null;
         _turn = turn;
         Log(new TurnStarted(prompt));
     });
@@ -56,6 +58,9 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         if (!_usageLogged)
             Log(_usage!);
         _usageLogged = true;
+        if (_tasks is { } tasks)
+            Log(tasks);
+        _tasks = null;
         if (reason == TurnEnd.LoginExpired)
             Log(_account = _account with { Login = LoginState.Expired });
         Log(new TurnEnded(reason, detail));
@@ -100,6 +105,21 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
                 case "available_commands_update" or "current_mode_update" or "user_message_chunk":
                     break;
                 case var _ when _muted:
+                    break;
+                case "plan":
+                    if (mapping.ParentOf(node) is not null)
+                        break;
+                    var tasks = new TaskList([.. node.Items("entries").Select(o =>
+                        new AgentTask(o.Text("content") ?? "", o.Text("status") switch
+                        {
+                            "completed" => TaskState.Done,
+                            "in_progress" => TaskState.InProgress,
+                            _ => TaskState.Open
+                        }))]);
+                    if (_turn is null)
+                        Log(tasks);
+                    else
+                        _tasks = tasks;
                     break;
                 case "agent_message_chunk" or "agent_thought_chunk" when node.Text("content", "text") is { } text:
                     // What a subagent says goes to the agent that started it, and its result is in the call.
@@ -186,6 +206,8 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
             draft.AddRange(_calls.Values.Where(c => c.Last.State == ToolState.Running).Select(c => c.Last));
             if (_text is not null)
                 draft.Add(_text.ToData());
+            if (_tasks is not null)
+                draft.Add(_tasks);
             return (events, [.. draft.Select(d => new Entry(_turn, d.Type, d.ToJson()))], pictures);
         }
     }

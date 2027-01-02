@@ -1,0 +1,60 @@
+@using System.Globalization
+@{
+    IReadOnlyList<AgentTask> tasks = Tasks?.Tasks ?? [];
+    var done = tasks.Count(t => t.State == TaskState.Done);
+    var current = tasks.FirstOrDefault(t => t.State == TaskState.InProgress)
+        ?? tasks.FirstOrDefault(t => t.State != TaskState.Done);
+    var showTasks = done < tasks.Count;
+    var usage = Usage is { ContextSize: > 0 } ? Usage : null;
+    var percent = usage is null ? 0 : (int)Math.Min(100, Math.Max(0, usage.ContextUsed * 100 / usage.ContextSize));
+    var title = usage is null ? null
+        : $"{usage.ContextUsed.ToString("N0", CultureInfo.InvariantCulture)} of {usage.ContextSize.ToString("N0", CultureInfo.InvariantCulture)} tokens";
+}
+
+@if (showTasks || usage is not null)
+{
+    <div class="state">
+        @if (showTasks)
+        {
+            <div class="tasks">
+                <Fold>
+                    <Line>
+                        <Icon Name="tasks" />
+                        <span class="what">@($"{done} of {tasks.Count} done · {current?.Text}")</span>
+                    </Line>
+                    <Inside>
+                        <ul>
+                            @foreach (var task in tasks)
+                            {
+                                <li><i role="img" aria-label="@LabelOf(task.State)">@SignOf(task.State)</i><span>@task.Text</span></li>
+                            }
+                        </ul>
+                    </Inside>
+                </Fold>
+            </div>
+        }
+        @if (usage is not null)
+        {
+            <span class="@(percent >= 80 ? "context num high" : "context num")" title="@title">Context @percent %</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public TaskList? Tasks { get; set; }
+    [Parameter] public Usage? Usage { get; set; }
+
+    private static string SignOf(TaskState state) => state switch
+    {
+        TaskState.Done => "✓",
+        TaskState.InProgress => "●",
+        _ => "○"
+    };
+
+    private static string LabelOf(TaskState state) => state switch
+    {
+        TaskState.Done => "Done",
+        TaskState.InProgress => "In progress",
+        _ => "Open"
+    };
+}

@@ -17,6 +17,7 @@ public abstract record EventData
         ["permission"] = typeof(Permission),
         ["session"] = typeof(SessionChanged),
         ["usage"] = typeof(Usage),
+        ["tasks"] = typeof(TaskList),
         ["account"] = typeof(Account),
         ["drive"] = typeof(DriveUsed),
         ["other"] = typeof(OtherMessage)
@@ -112,6 +113,13 @@ public sealed record SessionChanged(string? Title = null, string? Model = null, 
 public sealed record Usage(long ContextUsed, long ContextSize, Cost? Cost = null) : EventData;
 
 public sealed record Cost(decimal Amount, string Currency);
+
+/// <summary>What the agent wants to do, in its own words. Always the whole list, never a change. Empty when there is none any more.</summary>
+public sealed record TaskList(IReadOnlyList<AgentTask> Tasks) : EventData;
+
+public sealed record AgentTask(string Text, TaskState State);
+
+public enum TaskState { Unknown, Open, InProgress, Done }
 
 /// <summary>
 /// State of the login. Belongs to the login, not to the session, so it is not part of the chat log. A property that is null is not

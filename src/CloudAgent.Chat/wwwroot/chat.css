@@ -72,6 +72,18 @@ code, pre { font-family: var(--mono); font-size: .86em; font-variant-ligatures: 
 .steps .end.running { color: var(--accent); font-weight: 600; }
 .steps .end.bad { color: var(--bad); font-weight: 600; }
 .steps .inner { border-top: 1px solid var(--border); padding: 14px; background: var(--bg); display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.state { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); min-width: 0; }
+.state .tasks { flex: 1; min-width: 0; }
+.state summary { display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
+.state summary::-webkit-details-marker { display: none; }
+.state summary:hover { color: var(--text); }
+.state .icon-line { width: 16px; height: 16px; }
+.state .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state ul { list-style: none; margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); display: grid; gap: 5px; max-height: 30dvh; overflow-y: auto; }
+.state li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.state li i { font-style: normal; text-align: center; }
+.state .context { margin-left: auto; white-space: nowrap; }
+.state .context.high { color: var(--warn); }
 .out { margin: 0; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--border); overflow: auto; line-height: 1.6; max-height: 260px; white-space: pre; }
 .diff { font-variant-ligatures: none; font-family: var(--mono); font-size: 13px; padding: 8px 0; }
 .diff > div { padding: 0 14px 0 0; min-width: max-content; min-height: 1.6em; }

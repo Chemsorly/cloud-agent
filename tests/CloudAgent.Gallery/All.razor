@@ -25,6 +25,7 @@
         <PromptText Of="@(new Prompt(Guid.Empty, "Please add electricity costs too.", [new AttachedFile(Guid.Empty, "bill.pdf", "application/pdf", 1)]))" IsWaiting="true">
             <div class="foot"><span>Waits until this turn ends</span><button class="link">Withdraw</button></div>
         </PromptText>
+        <ChatState Tasks="_tasks" Usage="_usage" />
         <Composer Placeholder="Message Claude" />
         <Composer @bind-Text="_text" OnStop="() => { }" />
         <Composer Text="Describe the task" SendLabel="Start" />
@@ -40,4 +41,15 @@
 
 @code {
     private string? _text = "A longer text\nwith several lines\nthat makes the field grow, also when one of the lines is so long that it has to break somewhere in the middle of the sentence.";
+
+    private static readonly TaskList _tasks = new(
+    [
+        new AgentTask("Read the files", TaskState.Done),
+        new AgentTask("Run the tests", TaskState.Done),
+        new AgentTask("Running the tests", TaskState.InProgress),
+        new AgentTask("Check the output", TaskState.Open),
+        new AgentTask("Write the report", TaskState.Open)
+    ]);
+
+    private static readonly Usage _usage = new(120_000, 1_000_000);
 }

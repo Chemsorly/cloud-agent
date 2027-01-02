@@ -33,6 +33,9 @@ public sealed class ChatLog
     /// <summary>The newest state of what is not part of the conversation.</summary>
     public Usage? Usage { get; private set; }
 
+    /// <summary>The newest list of tasks, which is not part of the conversation.</summary>
+    public TaskList? Tasks { get; private set; }
+
     /// <param name="draft">Null when it is the same as before.</param>
     public void Add(IEnumerable<SessionEvent> events, IReadOnlyList<Entry>? draft)
     {
@@ -64,6 +67,8 @@ public sealed class ChatLog
             return; // From a newer version. After a reload the app knows it.
         if (data is Usage usage)
             Usage = usage;
+        if (data is TaskList tasks)
+            Tasks = tasks;
         if (KeyOf(data, entry.Turn, entry.Seq) is not { } key)
             return;
         if (_places.TryGetValue(key, out var place))
@@ -85,6 +90,8 @@ public sealed class ChatLog
                 continue;
             if (data is Usage usage)
                 Usage = usage;
+            if (data is TaskList tasks)
+                Tasks = tasks;
             if (KeyOf(data, entry.Turn, 0) is not { } key)
                 continue;
             var now = DateTimeOffset.UtcNow;

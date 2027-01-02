@@ -67,4 +67,24 @@ public sealed class ChatLogTests
         Assert.Empty(_log.Items);
         Assert.Equal(20, _log.Usage!.ContextUsed);
     }
+
+    [Fact]
+    public void The_newest_list_of_tasks_counts_and_is_not_part_of_the_conversation()
+    {
+        var first = new TaskList([new AgentTask("One", TaskState.Open), new AgentTask("Two", TaskState.Done)]);
+        var second = new TaskList([new AgentTask("Three", TaskState.InProgress)]);
+        var third = new TaskList([new AgentTask("Four", TaskState.Done)]);
+
+        _log.Add([Event(1, first)], null);
+        Assert.Equal(first.Tasks, _log.Tasks!.Tasks);
+        Assert.Empty(_log.Items);
+
+        _log.Add([], [Draft(second)]);
+        Assert.Equal(second.Tasks, _log.Tasks!.Tasks);
+        Assert.Empty(_log.Items);
+
+        _log.Add([Event(2, third)], []);
+        Assert.Equal(third.Tasks, _log.Tasks!.Tasks);
+        Assert.Empty(_log.Items);
+    }
 }
