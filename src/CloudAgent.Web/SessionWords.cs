@@ -141,7 +141,7 @@ public static class SessionWords
         return now switch
         {
             LoginSource.Own => "Yours",
-            LoginSource.Installation => "The one of the installation",
+            LoginSource.Installation => "The installation's",
             LoginSource.None => "None",
             _ => null
         } + (next is null || next == now ? "" : ". Another one counts from the next start on");
