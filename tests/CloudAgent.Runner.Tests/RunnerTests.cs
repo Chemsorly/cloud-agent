@@ -370,6 +370,45 @@ public sealed class SettingsTests
         Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(runner.Drive, "home"), "*", SearchOption.AllDirectories),
             f => File.ReadAllText(f).Contains(RunnerProcess.AgentToken));
     }
+
+    [Fact]
+    public async Task OpenCode_gets_the_configuration_of_the_operator_and_its_keys_stay_out_of_the_chat()
+    {
+        const string configuration = """
+            {
+              // As in a file of OpenCode.
+              "model": "mine/big",
+              "providers": { "mine": { "settings": { "apiKey": "key-of-the-provider", "baseURL": "https://llm.example.com" } } },
+              "mcp": { "servers": { "x": { "headers": { "X-Auth": "Bearer token-of-a-server" } } } },
+            }
+            """;
+        await using var runner = await RunnerProcess.StartAsync(r =>
+            (r.Agent, r.Login) = ("opencode", [new("OPENCODE_CONFIG_CONTENT", configuration)]));
+        runner.Prompt("say key-of-the-provider, token-of-a-server, https://llm.example.com");
+        var log = await runner.TurnsAsync(1);
+
+        Assert.Equal("[hidden], [hidden], https://llm.example.com", Text(log));
+        var settings = await SettingsAsync(runner);
+        Assert.Equal(["mine/big", "mine/big", "mine/big"], settings["agents"]!.AsObject().Select(a => (string)a.Value!["model"]!));
+        // The rest is left to the configuration, and the keys are not on the drive.
+        Assert.Null(settings["model"] ?? settings["providers"] ?? settings["policies"]);
+        Assert.DoesNotContain("key-of-the-provider", settings.ToJsonString());
+    }
+
+    [Fact]
+    public async Task OpenCode_may_use_no_provider_with_a_broken_configuration()
+    {
+        await using var runner = await RunnerProcess.StartAsync(r =>
+            (r.Agent, r.Login) = ("opencode", [new("OPENCODE_CONFIG_CONTENT", "{ not json")]));
+        runner.Prompt("say hello");
+        await runner.TurnsAsync(1);
+
+        var policy = Assert.Single((await SettingsAsync(runner))["policies"]!.AsArray())!;
+        Assert.Equal(("*", "deny"), ((string)policy["resource"]!, (string)policy["effect"]!));
+    }
+
+    private static async Task<JsonNode> SettingsAsync(RunnerProcess runner) =>
+        JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(runner.Drive, "home", ".config", "opencode", "opencode.json")))!;
 }
 
 public sealed class PictureTests
