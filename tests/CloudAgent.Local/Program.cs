@@ -7,7 +7,7 @@ const int port = 8080;
 await using var postgres = new PostgreSqlBuilder("postgres:19-alpine").Build();
 await postgres.StartAsync();
 await using var installation = await Installation.StartAsync(postgres.GetConnectionString(), withRunners: true,
-    new Dictionary<string, string> { [TestLogin.EverybodyIs] = "you" }, port);
+    new Dictionary<string, string> { [TestLogin.EverybodyIs] = "you", ["CanShareStorage"] = "true" }, port);
 
 Console.WriteLine($"""
 

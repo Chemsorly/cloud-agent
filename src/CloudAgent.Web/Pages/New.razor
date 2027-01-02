@@ -32,6 +32,35 @@
         {
             <Note Kind="bad" Title="The session was not started" Text="@_problem" />
         }
+        <div class="workspace">
+            <div class="grid">
+                <label class="lab">Workspace
+                    <select class="field" value="@(_isExisting ? "existing" : "new")" @onchange="@(e => PickWorkspace($"{e.Value}" == "existing", null))">
+                        <option value="new">New</option>
+                        <option value="existing" disabled="@(_storages is not { Count: > 0 })">Existing</option>
+                    </select></label>
+                @if (_isExisting)
+                {
+                    <label class="lab">Existing workspace
+                        <select class="field" value="@_storage" @onchange="@(e => PickWorkspace(true, Guid.TryParse($"{e.Value}", out var picked) ? picked : null))">
+                            <option value="">Choose one</option>
+                            @foreach (var storage in _storages ?? [])
+                            {
+                                <option @key="storage.Id" value="@storage.Id">@storage.Title()</option>
+                            }
+                        </select></label>
+                }
+            </div>
+            @if (Picked is { } there)
+            {
+                <p class="muted">@there.Describe(). The session gets the files, not the earlier chats. @WhoIsThere(there)</p>
+            }
+            @if (!_isExisting && Feed.Offer?.CanShareStorage == true)
+            {
+                <label class="check"><input type="checkbox" @bind="_isShared" />Several sessions can use it at the same time
+                    <small>They can overwrite each other's work. Can't be changed later. Otherwise they take turns.</small></label>
+            }
+        </div>
         @if (_settings is { Servers: { Count: > 0 } servers })
         {
             <fieldset class="picks">
@@ -44,16 +73,19 @@
         }
         @if (Feed.Offer is { } offer)
         {
-            var machine = _machine ?? offer.Default;
+            var machine = _machine ?? For(offer.Default);
             <details class="mach">
                 <summary><b>Machine:</b> @SessionWords.Describe(machine)</summary>
-                <MachineForm Value="machine" ValueChanged="m => _machine = m" Limit="offer.Limit" />
+                <MachineForm Value="machine" ValueChanged="m => _machine = m" Limit="offer.Limit" Before="Picked is null ? null : For(machine)" />
             </details>
         }
     </div>
 </div>
 
 @code {
+    /// <summary>An existing one to begin with.</summary>
+    [SupplyParameterFromQuery] public Guid? Workspace { get; set; }
+
     private readonly Attachments _files = new();
     private string? _text;
     private string? _problem;
@@ -62,6 +94,15 @@
     private bool _isModelPicked;
     private Machine? _machine;
     private IReadOnlyList<Guid>? _servers;
+
+    // The workspace: a new one, or an existing one and which.
+    private bool _isExisting;
+    private Guid? _storage;
+    private Guid? _asked;
+    private bool _isShared;
+
+    /// <summary>To choose from. Null until they are loaded.</summary>
+    private IReadOnlyList<StorageInfo>? _storages;
 
     /// <summary>For the servers to choose from. Null until they are loaded.</summary>
     private UserSettings? _settings;
@@ -89,12 +130,40 @@
         try
         {
             _settings = await Api.ReadSettingsAsync();
+            _storages = await Api.ReadStoragesAsync();
         }
         catch (HttpRequestException)
         {
             // Tried again at the start of the session.
         }
     }
+
+    protected override void OnParametersSet()
+    {
+        if (_asked == Workspace)
+            return;
+        _asked = Workspace;
+        PickWorkspace(Workspace is not null, Workspace);
+    }
+
+    private StorageInfo? Picked => _storages?.FirstOrDefault(s => s.Id == _storage);
+
+    private void PickWorkspace(bool isExisting, Guid? storage)
+    {
+        (_isExisting, _storage) = (isExisting, storage);
+        _machine = _machine is null ? null : For(_machine);
+    }
+
+    private string? WhoIsThere(StorageInfo workspace) =>
+        workspace.Shared == true ? "Others can work there at the same time."
+        : Feed.Sessions?.FirstOrDefault(s => s.Storage == workspace.Id && s.State is SessionState.Starting or SessionState.Working) is { } busy
+            ? $"“{busy.Name ?? "New session"}” works there now, so this one has to wait."
+            : null;
+
+    /// <summary>Size and sudo belong to the workspace.</summary>
+    private Machine For(Machine machine) => Picked is { } there
+        ? machine with { DriveGi = there.SizeGi, Root = there.Root }
+        : machine;
 
     private void Pick(string agent) => (_agent, _model, _isModelPicked) = (agent, null, false);
 
@@ -113,12 +182,18 @@
             _problem = "The server can't be reached. Your text is still here, try again.";
             return;
         }
+        if (_isExisting && _storage is null)
+        {
+            _problem = "Choose a workspace, or take a new one.";
+            return;
+        }
         try
         {
             _settings ??= await Api.ReadSettingsAsync();
             // The same list as long as nothing is changed, so the comparison below sees that.
             _servers ??= Chosen();
-            NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine, _servers);
+            NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine, _servers, _storage,
+                _isShared && !_isExisting ? true : null);
             if (_last.Session is null || With(_last.Id, _last.Prompt) != _last.Session)
             {
                 _last = (null, Guid.NewGuid(), Guid.NewGuid());

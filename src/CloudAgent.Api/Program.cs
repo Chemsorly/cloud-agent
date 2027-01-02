@@ -19,6 +19,7 @@ builder.Services.AddSingleton(settings);
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(settings.Postgres));
 builder.Services.AddSingleton<SessionKeys>();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<StorageStore>();
 builder.Services.AddSingleton<SettingsStore>();
 builder.Services.AddSingleton<AgentLogins>();
 builder.Services.AddSingleton<FileStore>();

@@ -12,7 +12,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
         await using var session = await LockedSession.OpenAsync(database, id, owner: null, ct);
         if (session is null)
             return (Outcome.NotFound, null);
-        if (!session.Awake || session.Restart == Restart.Now)
+        if (!session.Awake || session.Restart == Restart.Now || !await CanUseStorageAsync(session, ct))
             return (Outcome.Conflict, null);
 
         var (own, login) = start.TakesLogin == true ? await logins.ForRunnerAsync(session.Connection, session.Owner, session.Agent, ct) : (null, null);
@@ -88,6 +88,14 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
             r => r.Json<InboxItem>("item") with { Id = r.Get<long>("id") }, ct));
     }
 
+    /// <summary>
+    /// The last word on who works on a drive: a Controller that is just being replaced may create a pod that nobody has reported. The lock
+    /// keeps <see cref="ControllerStore"/> from giving the storage to another session at this moment.
+    /// </summary>
+    private static async Task<bool> CanUseStorageAsync(LockedSession session, CancellationToken ct) =>
+        (await session.Connection.QueryAsync("select shared or holder = $2 from storages where id = $1 for share", [session.Storage, session.Id],
+            r => r.GetBoolean(0), ct)).Single();
+
     /// <returns>False for a turn that must not run, because its prompt isn't waiting any more.</returns>
     private static async Task<bool> TakeAsync(LockedSession session, RunnerEvent entry, CancellationToken ct)
     {
@@ -128,7 +136,7 @@ internal sealed class RunnerStore(NpgsqlDataSource database, SettingsStore setti
                 break;
 
             case DriveUsed drive:
-                await session.Connection.ExecuteAsync("update sessions set drive_used = $2 where id = $1", [session.Id, drive.Percent], ct);
+                await session.Connection.ExecuteAsync("update storages set used = $2 where id = $1", [session.Storage, drive.Percent], ct);
                 return true;
 
             case Account account:

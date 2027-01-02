@@ -46,6 +46,13 @@ else
             {
                 <NoLogin Agent="AgentOf(session)" />
             }
+            @if (session.WaitsFor is { } other)
+            {
+                <Note Icon="drive" Title="Another session works in this workspace"
+                      Text="Only one at a time can. This one starts when the other has had nothing to do for a minute. If that one hangs, stop or delete it.">
+                    <Actions><a class="btn" href="s/@other">Open the other session</a></Actions>
+                </Note>
+            }
             @if (session.State == SessionState.CantStart)
             {
                 <Note Kind="warn" Title="@session.ProblemTitle()" Text="@session.ProblemText()">
@@ -93,7 +100,16 @@ else
     @if (_isDeleting)
     {
         <Dialog Title="Delete this session?" SaveLabel="Delete" IsDanger="true" OnSave="DeleteAsync" OnClose="() => _isDeleting = false">
-            <p>The chat and all files of <b>@session.Name</b> are gone for good. What the agent has pushed or sent somewhere else stays.</p>
+            <p>The chat of <b>@session.Name</b> is gone for good. What the agent has pushed or sent somewhere else stays.</p>
+            @if (IsSharing(session))
+            {
+                <p>The workspace stays: another session uses it.</p>
+            }
+            else
+            {
+                <label class="check"><input type="checkbox" @bind="_withFiles" />Delete its workspace too
+                    <small>Otherwise all files stay under Workspaces, with what the agent remembers of this chat.</small></label>
+            }
         </Dialog>
     }
     @if (_machine is not null && Feed.Offer is { } offer)
@@ -103,6 +119,10 @@ else
             <MachineForm @bind-Value="_machine" Limit="offer.Limit" Before="session.Machine" HasStarted="session.HasStarted == true" />
             <p class="muted">@(IsBusy ? "The session restarts with it when this turn is over." : session.State == SessionState.Asleep ? "Counts from the next start." : "The session restarts with it now.")
                 What was installed outside of the home folder has to be installed again.</p>
+            @if (IsSharing(session))
+            {
+                <p class="muted">Drive and sudo count for all sessions in this workspace.</p>
+            }
         </Dialog>
     }
 }
@@ -130,6 +150,7 @@ else
     private string? _name;
     private Machine? _machine;
     private bool _isDeleting;
+    private bool _withFiles;
 
     private bool _isOpen;
     private bool _isMarking;
@@ -153,12 +174,16 @@ else
             new("Rename", null, on.Create(this, () => _name = session.Name ?? "")),
             new("Machine", "CPU, memory, drive, processor", on.Create(this, OpenMachine)),
             new("Login", session.LoginText(AgentOf(session)), on.Create(this, () => Navigation.NavigateTo("settings"))),
+            new("New session in this workspace", "With its files, without this chat", on.Create(this, () => Navigation.NavigateTo($"new?workspace={session.Storage}"))),
             new("Export chat", "The whole conversation as Markdown", on.Create(this, ExportAsync), BeginsGroup: true),
             new("Export summary", "The agent writes a handover for another agent. Wakes the session", on.Create(this, () =>
                 SendAsync(new Prompt(Guid.NewGuid(), Summary.Prompt)))),
-            new("Delete", "Removes the chat and its files", on.Create(this, () => _isDeleting = true), BeginsGroup: true, IsDanger: true)
+            new("Delete", "Removes the chat, and the workspace if you want", on.Create(this, () => (_isDeleting, _withFiles) = (true, false)), BeginsGroup: true, IsDanger: true)
         ];
     }
+
+    /// <summary>Other sessions have the same workspace.</summary>
+    private bool IsSharing(SessionInfo session) => Feed.Sessions?.Any(s => s.Storage == session.Storage && s.Id != session.Id) == true;
 
     private AgentInfo? AgentOf(SessionInfo session) => Feed.Offer?.Agents.FirstOrDefault(a => a.Id == session.Agent);
 
@@ -289,7 +314,7 @@ else
     private async Task DeleteAsync()
     {
         _isDeleting = false;
-        if (!await TryAsync(() => Api.DeleteAsync(Id)))
+        if (!await TryAsync(() => Api.DeleteAsync(Id, _withFiles)))
             return;
         await Unsent.KeepAsync(Id, null);
         Navigation.NavigateTo("", replace: true);
@@ -350,6 +375,7 @@ else
     {
         SessionState.Working => "Waits until this turn ends",
         SessionState.WaitingForYou => "Waits for your answer above",
+        _ when session.WaitsFor is not null => "Waits for the other session",
         SessionState.CantStart => "Waits for a machine",
         _ => "Starts in a moment"
     };

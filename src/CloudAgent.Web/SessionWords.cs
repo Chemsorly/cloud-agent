@@ -35,7 +35,7 @@ public static class SessionWords
     public static string State(this SessionInfo session) => session.State switch
     {
         SessionState.Asleep => "Asleep",
-        SessionState.Starting => "Starting",
+        SessionState.Starting => session.WaitsFor is null ? "Starting" : "Waiting",
         SessionState.CantStart => session.Problem == PodProblem.Node ? "No answer" : "Can't start",
         SessionState.Ready => "Awake",
         SessionState.Working => "Working",
@@ -47,6 +47,7 @@ public static class SessionWords
     public static string? Line(this SessionInfo session) => session switch
     {
         { State: SessionState.CantStart } => ProblemTitle(session),
+        { WaitsFor: not null } => "Another session works in the workspace",
         { State: SessionState.Working or SessionState.WaitingForYou } or { HasQuestion: true } => session.LastLine,
         { LastEnd: TurnEnd.Interrupted } => "Interrupted",
         { LastEnd: TurnEnd.OutOfMemory } => "Interrupted: out of memory",
@@ -146,6 +147,13 @@ public static class SessionWords
             _ => null
         } + (next is null || next == now ? "" : ". Another one counts from the next start on");
     }
+
+    // For people a storage is a workspace: that is the part of it they see.
+    public static string Title(this StorageInfo storage) => storage.Name ?? $"Workspace from {storage.CreatedAt.ToLocalTime().ToString("d MMM yyyy", English)}";
+
+    /// <summary>For example "5 GB, 17 % full".</summary>
+    public static string Describe(this StorageInfo storage) =>
+        $"{storage.SizeGi} GB{(storage.Used is { } used ? $", {used} % full" : "")}{(storage.Root ? ", sudo" : "")}{(storage.Shared == true ? ", for several sessions at the same time" : "")}";
 
     public static string AgentName(string agent) => agent switch
     {

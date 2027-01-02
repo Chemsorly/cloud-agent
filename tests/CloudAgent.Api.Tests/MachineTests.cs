@@ -110,7 +110,7 @@ public sealed class MachineTests(ApiFixture api)
         var session = await api.NewSessionAsync();
         await session.BeginTurnAsync();
         await ReportAsync(session, PodState.Ready);
-        Assert.Equal(HttpStatusCode.NoContent, await session.BrowserAsync(HttpMethod.Delete, Routes.For(Routes.Session, session.Id)));
+        Assert.Equal(HttpStatusCode.NoContent, await session.BrowserAsync(HttpMethod.Delete, Routes.For(Routes.Session, session.Id) + "?files=true"));
 
         Assert.Empty((await session.Browser.GetFromJsonAsync<SessionList>(Routes.Sessions, ContractJson.Options))!.Sessions);
         foreach (var address in new[] { Routes.Stream, Routes.Seen, Routes.Session, Routes.Name })
@@ -124,6 +124,7 @@ public sealed class MachineTests(ApiFixture api)
         // Not yet: a Controller that is being replaced may have been about to create the pod.
         Assert.Equal(WantedState.Deleted, (await ReportAsync(session, PodState.None, hasDrive: false))!.State);
         await session.SqlAsync("update sessions set deleted_at = now() - interval '1 minute' where id = $1");
+        await session.SqlAsync("update storages set deleted_at = now() - interval '1 minute' where id = $1");
         Assert.Equal(WantedState.Deleted, (await ReportAsync(session, PodState.None))!.State);
         Assert.Null(await ReportAsync(session, PodState.None, hasDrive: false));
         Assert.Empty(await session.LogAsync());

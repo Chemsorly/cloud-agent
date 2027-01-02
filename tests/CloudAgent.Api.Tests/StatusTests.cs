@@ -48,8 +48,9 @@ public sealed class StatusTests(ApiFixture api)
         Task AddAsync(bool awake, PodState pod = PodState.None, bool runner = false, int? turn = null, bool asking = false,
             bool deleted = false, string owner = "somebody") => connection.ExecuteAsync(
             """
-            insert into sessions (id, owner, agent, machine, awake, pod_state, runner_start, open_turn, open_askings, deleted_at)
-            values ($1, $2, 'claude', '{}', $3, $4, $5, $6, $7, $8)
+            with storage as (insert into storages (id, owner, size_gi, holder) values ($1, $2, 5, $1))
+            insert into sessions (id, owner, agent, machine, awake, pod_state, runner_start, open_turn, open_askings, deleted_at, storage)
+            values ($1, $2, 'claude', '{}', $3, $4, $5, $6, $7, $8, $1)
             """,
             [
                 Guid.NewGuid(), owner, awake, $"{pod}", runner ? Guid.NewGuid() : null, turn, asking ? new[] { "q1" } : [],

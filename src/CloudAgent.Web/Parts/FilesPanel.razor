@@ -70,7 +70,7 @@
     }
     else if (!IsAwake)
     {
-        <div class="empty"><p role="status">@(Of.State == SessionState.CantStart ? Of.ProblemTitle() : "The session is waking up…")</p></div>
+        <div class="empty"><p role="status">@(Of.WaitsFor is not null ? "Another session works in this workspace. The files are shown when it is done." : Of.State == SessionState.CantStart ? Of.ProblemTitle() : "The session is waking up…")</p></div>
     }
     else if (_problem is not null)
     {

@@ -28,7 +28,8 @@ internal sealed class LockedSession : IAsyncDisposable
         Restart = row.Get<string>("restart") is { } restart ? Enum.Parse<Restart>(restart) : null;
         Model = row.Get<string>("model");
         Effort = row.Get<string>("effort");
-        Machine = row.Json<Machine>("machine");
+        Machine = MachineOf(row);
+        Storage = row.Get<Guid>("storage");
         Servers = row.Get<Guid[]>("servers");
         Login = row.Get<Guid?>("login");
         Awake = row.Get<bool>("awake");
@@ -54,6 +55,9 @@ internal sealed class LockedSession : IAsyncDisposable
     public string Owner { get; }
     public string Agent { get; }
     public Machine Machine { get; set; }
+
+    /// <summary>Whose drive it works on: its own, or the one of an older session.</summary>
+    public Guid Storage { get; }
 
     /// <summary>The MCP servers that were chosen for it. Null for all.</summary>
     public Guid[]? Servers { get; }
@@ -114,7 +118,11 @@ internal sealed class LockedSession : IAsyncDisposable
         {
             var transaction = await connection.BeginTransactionAsync(ct);
             var found = await connection.QueryAsync(
-                "select * from sessions where id = $1 and ($2::text is null or owner = $2 and deleted_at is null) for update",
+                """
+                select sessions.*, storages.size_gi as storage_size, storages.root as storage_root
+                from sessions join storages on storages.id = storage
+                where sessions.id = $1 and ($2::text is null or sessions.owner = $2 and sessions.deleted_at is null) for update of sessions
+                """,
                 [id, owner?.Id], row => new LockedSession(connection, transaction, row), ct);
             if (found is [var session])
                 return session;
@@ -127,6 +135,11 @@ internal sealed class LockedSession : IAsyncDisposable
         await connection.DisposeAsync();
         return null;
     }
+
+    /// <summary>Size and sudo belong to the storage, so they are the same for all its sessions.</summary>
+    /// <param name="row">With <c>storage_size</c> and <c>storage_root</c>.</param>
+    public static Machine MachineOf(NpgsqlDataReader row) =>
+        row.Json<Machine>("machine") with { DriveGi = row.Get<int>("storage_size"), Root = row.Get<bool>("storage_root") };
 
     public void Append(Entry entry, DateTimeOffset time)
     {

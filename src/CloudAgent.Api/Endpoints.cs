@@ -15,8 +15,17 @@ internal static class Endpoints
 
         browser.MapPost(Routes.Sessions, CreateAsync);
 
-        browser.MapDelete(Routes.Session, async (Guid session, Owner owner, SessionStore store, CancellationToken ct) =>
-            Answer(await store.DeleteAsync(owner, session, ct)));
+        browser.MapDelete(Routes.Session, async (Guid session, bool? files, Owner owner, SessionStore store, CancellationToken ct) =>
+            Answer(await store.DeleteAsync(owner, session, files == true, ct)));
+
+        browser.MapGet(Routes.Storages, async (Owner owner, StorageStore store, CancellationToken ct) =>
+            new StorageList(await store.ListAsync(owner, ct)));
+
+        browser.MapPut(Routes.StorageName, async (Guid storage, Owner owner, NewName name, StorageStore store, CancellationToken ct) =>
+            Answer(await store.RenameAsync(owner, storage, name.Name, ct)));
+
+        browser.MapDelete(Routes.Storage, async (Guid storage, Owner owner, StorageStore store, CancellationToken ct) =>
+            Answer(await store.DeleteAsync(owner, storage, ct)));
 
         browser.MapPut(Routes.Name, async (Guid session, Owner owner, NewName name, SessionStore store, CancellationToken ct) =>
             Answer(await store.RenameAsync(owner, session, name.Name, ct)));
@@ -121,8 +130,12 @@ internal static class Endpoints
         !IsComplete(wanted.Prompt) ? Results.BadRequest()
         : await store.ProblemWithAsync(owner, wanted, ct) is { } problem ? Problem(problem)
         : await files.CompleteAsync(owner, wanted.Prompt, ct) is not { } prompt ? Problem(FileMissing)
-        : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) is { } session ? Results.Ok(session)
-        : Results.Conflict();
+        : await store.CreateAsync(owner, wanted with { Prompt = prompt }, ct) switch
+        {
+            ({ } session, _) => Results.Ok(session),
+            (_, { } impossible) => Problem(impossible),
+            _ => Results.Conflict()
+        };
 
     public static void MapRunner(this WebApplication app)
     {

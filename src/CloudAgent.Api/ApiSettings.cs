@@ -37,6 +37,15 @@ internal sealed class ApiSettings
     /// <summary>The same for a pod with an outdated image, so old runners don't stay around for days.</summary>
     public TimeSpan IdleTimeOutdated { get; init; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The same when another session waits for the same files. Longer than a minute: a transfer of files says only every minute that it
+    /// is still going on.
+    /// </summary>
+    public TimeSpan IdleTimeWanted { get; init; } = TimeSpan.FromSeconds(75);
+
+    /// <summary>People may make storages that several sessions work with at the same time. The cluster has to have drives for that.</summary>
+    public bool CanShareStorage { get; init; }
+
     /// <summary>For a new session without a choice of its own.</summary>
     public Machine DefaultMachine { get; init; } = new(0.25m, 2, 1024, 4096, 5, Root: false);
 

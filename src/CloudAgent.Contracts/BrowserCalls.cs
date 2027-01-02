@@ -3,8 +3,11 @@ namespace CloudAgent.Contracts;
 /// <param name="Id">Made by the browser, like <see cref="Prompt.Id"/>.</param>
 /// <param name="Machine">Null for the defaults of the installation.</param>
 /// <param name="Servers">The MCP servers it gets, by <see cref="McpServer.Id"/>. Null for all.</param>
+/// <param name="Storage">Works with the files that are there already, see <see cref="StorageInfo"/>. Null for a new, empty one.</param>
+/// <param name="SharedStorage">For a new storage: several sessions can work with it at the same time. Can't be changed later.</param>
 public sealed record NewSession(
-    Guid Id, string Agent, Prompt Prompt, ModelChoice? Model = null, Machine? Machine = null, IReadOnlyList<Guid>? Servers = null);
+    Guid Id, string Agent, Prompt Prompt, ModelChoice? Model = null, Machine? Machine = null, IReadOnlyList<Guid>? Servers = null,
+    Guid? Storage = null, bool? SharedStorage = null);
 
 public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 
@@ -24,12 +27,26 @@ public sealed record SessionList(IReadOnlyList<SessionInfo> Sessions);
 /// <param name="HasQuestion">True while a question waits for an answer, also when the session has fallen asleep in the meantime.</param>
 /// <param name="Servers">As in <see cref="NewSession"/>.</param>
 /// <param name="Login">What the running agent was started with. Null when none is running: the next one gets what counts then.</param>
+/// <param name="Storage">Where its files are. Other sessions can have the same.</param>
+/// <param name="WaitsFor">The session that has the storage now, while this one wants it. Only one at a time can, unless it is shared.</param>
 public sealed record SessionInfo(
     Guid Id, string Agent, SessionState State, DateTimeOffset LastActivity, long LastSeq, long SeenSeq, Machine Machine,
     string? Name = null, ModelChoice? Model = null, DateTimeOffset? AwakeUntil = null, IReadOnlyList<Prompt>? Waiting = null,
     PodProblem? Problem = null, string? ProblemDetail = null, string? LastLine = null, TurnEnd? LastEnd = null,
     DateTimeOffset? WorkingSince = null, DateTimeOffset? SeenAt = null, bool? HasStarted = null, int? DriveUsed = null,
-    bool? HasQuestion = null, IReadOnlyList<Guid>? Servers = null, LoginSource? Login = null);
+    bool? HasQuestion = null, IReadOnlyList<Guid>? Servers = null, LoginSource? Login = null,
+    Guid? Storage = null, Guid? WaitsFor = null);
+
+/// <summary>The files of one or more sessions, on a drive. It stays when its sessions are deleted, until somebody deletes it too.</summary>
+/// <param name="Name">Null when nobody gave it one and no session has it any more.</param>
+/// <param name="SizeGi">Counts for all its sessions, like <paramref name="Root"/>.</param>
+/// <param name="Root">A session with sudo has worked here. Without it, the files of root would be in the way.</param>
+/// <param name="Used">In percent. Null before the first session.</param>
+/// <param name="Shared">True when several sessions can work with it at the same time.</param>
+public sealed record StorageInfo(
+    Guid Id, int SizeGi, bool Root, DateTimeOffset CreatedAt, string? Name = null, int? Used = null, bool? Shared = null);
+
+public sealed record StorageList(IReadOnlyList<StorageInfo> Storages);
 
 /// <param name="Seq">Everything up to this entry was on a screen.</param>
 public sealed record Seen(long Seq);
@@ -47,7 +64,8 @@ public sealed record SessionListPart(
 
 /// <summary>What a new session can choose from.</summary>
 /// <param name="Limit">The most a session may get.</param>
-public sealed record Offer(IReadOnlyList<AgentInfo> Agents, Machine Default, Machine Limit);
+/// <param name="CanShareStorage">True when <see cref="NewSession.SharedStorage"/> is possible.</param>
+public sealed record Offer(IReadOnlyList<AgentInfo> Agents, Machine Default, Machine Limit, bool? CanShareStorage = null);
 
 /// <param name="Id">For example <c>claude</c>.</param>
 /// <param name="Account">What the agent last said about its login. Null before the first session with this login.</param>

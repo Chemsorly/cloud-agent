@@ -1,0 +1,9 @@
+{
+  "entries": [],
+  "calls": {
+    "NewSession": { "id": "0b6f1f0e-0000-4000-8000-000000000001", "agent": "claude", "prompt": { "id": "0b6f1f0e-0000-4000-8000-000000000002", "text": "Go on" }, "sharedStorage": true, "storage": "0b6f1f0e-0000-4000-8000-000000000003" },
+    "StorageList": { "storages": [ { "id": "0b6f1f0e-0000-4000-8000-000000000003", "sizeGi": 5, "root": false, "createdAt": "2027-01-02T20:59:20+00:00", "name": "Invoices", "used": 42, "shared": true } ] },
+    "ControllerReport": { "sessions": [ { "sessionId": "0b6f1f0e-0000-4000-8000-000000000003", "pod": "none", "hasDrive": true } ], "takesStorage": true },
+    "ControllerPlan": { "sessions": [ { "sessionId": "0b6f1f0e-0000-4000-8000-000000000001", "state": "awake", "agent": "claude", "machine": { "cpuRequest": 0.25, "cpuLimit": 2, "memoryRequestMi": 1024, "memoryLimitMi": 4096, "driveGi": 5, "root": false }, "runnerKey": "key", "storage": "0b6f1f0e-0000-4000-8000-000000000003", "sharedStorage": true } ] }
+  }
+}
