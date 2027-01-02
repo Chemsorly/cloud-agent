@@ -47,7 +47,7 @@ public sealed class AcpConnection : IAsyncDisposable
         _onRequest = onRequest;
         _onNotification = onNotification;
         _trace = trace;
-        Completion = Task.Run(ReadLoopAsync);
+        Completion = Task.Run(ReadLoopAsync, CancellationToken.None);
     }
 
     /// <summary>Ends when the agent closes its side. Never faults.</summary>
@@ -92,7 +92,7 @@ public sealed class AcpConnection : IAsyncDisposable
     {
         try
         {
-            await NotifyAsync(method, parameters);
+            await NotifyAsync(method, parameters, CancellationToken.None);
         }
         catch (AcpClosedException)
         {
@@ -100,7 +100,7 @@ public sealed class AcpConnection : IAsyncDisposable
         }
     }
 
-    private async Task SendAsync(JsonObject message, CancellationToken ct = default)
+    private async Task SendAsync(JsonObject message, CancellationToken ct)
     {
         // JSON escapes line breaks inside strings, so a message is always one line.
         var line = message.ToJsonString();
@@ -109,7 +109,7 @@ public sealed class AcpConnection : IAsyncDisposable
         {
             _trace?.Record(AcpDirection.ClientToAgent, line);
             // Not cancellable: half a line would break every later message.
-            await _writer.WriteLineAsync(line);
+            await _writer.WriteLineAsync(line.AsMemory(), CancellationToken.None);
             await _writer.FlushAsync(CancellationToken.None);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
@@ -175,7 +175,8 @@ public sealed class AcpConnection : IAsyncDisposable
         {
             var cts = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
             _incoming[id.GetRawText()] = cts;
-            _ = Task.Run(() => AnswerAsync(id, method, parameters, cts));
+            // Starts in any case, because it also cleans up.
+            _ = Task.Run(() => AnswerAsync(id, method, parameters, cts), CancellationToken.None);
         }
         else if (method == "$/cancel_request")
         {
@@ -191,14 +192,7 @@ public sealed class AcpConnection : IAsyncDisposable
 
     private void CompleteAnswer(JsonElement id, JsonElement message)
     {
-        // Our ids are numbers; some agents send them back as text.
-        var known = id.ValueKind switch
-        {
-            JsonValueKind.Number => id.TryGetInt64(out var number) ? number : (long?)null,
-            JsonValueKind.String => long.TryParse(id.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null,
-            _ => null
-        };
-        if (known is not { } key || !_pending.TryGetValue(key, out var answer))
+        if (NumberOf(id) is not { } key || !_pending.TryGetValue(key, out var answer))
             return;
 
         if (message.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
@@ -213,6 +207,14 @@ public sealed class AcpConnection : IAsyncDisposable
             answer.TrySetResult(message.TryGetProperty("result", out var result) ? result : EmptyObject);
         }
     }
+
+    /// <summary>Our ids are numbers; some agents send them back as text.</summary>
+    private static long? NumberOf(JsonElement id) => id.ValueKind switch
+    {
+        JsonValueKind.Number => id.TryGetInt64(out var number) ? number : null,
+        JsonValueKind.String => long.TryParse(id.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null,
+        _ => null
+    };
 
     private async Task AnswerAsync(JsonElement id, string method, JsonElement parameters, CancellationTokenSource cts)
     {
@@ -242,7 +244,8 @@ public sealed class AcpConnection : IAsyncDisposable
 
         try
         {
-            await SendAsync(response);
+            // Also when the request was cancelled: the agent waits for an answer.
+            await SendAsync(response, CancellationToken.None);
         }
         catch (AcpClosedException)
         {
@@ -267,5 +270,6 @@ public sealed class AcpConnection : IAsyncDisposable
         }
         await Completion;
         _reader.Dispose();
+        _closed.Dispose();
     }
 }

@@ -225,6 +225,8 @@ public sealed class AcpClientTests : IAsyncLifetime
         await _client.InitializeAsync("test", "1").WaitAsync(Timeout);
 
         await UntilAsync(() => { lock (_log) return _log.Contains("fake agent started"); });
+        lock (_log)
+            Assert.Contains("fake agent started", _log);
     }
 
     private static async Task UntilAsync(Func<bool> condition)

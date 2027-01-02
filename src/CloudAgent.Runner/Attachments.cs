@@ -29,15 +29,11 @@ internal sealed class Attachments(ApiClient api, RunnerSettings settings)
     private async Task<string> WriteAsync(string name, byte[] content, CancellationToken ct)
     {
         var folder = Directory.CreateDirectory(Path.Combine(settings.Workspace, "attachments")).FullName;
-        for (var number = 1; ; number++)
-        {
-            var path = Path.Combine(folder, number == 1
-                ? name
-                : $"{Path.GetFileNameWithoutExtension(name)}-{number}{Path.GetExtension(name)}");
-            if (Path.Exists(path))
-                continue;
-            await File.WriteAllBytesAsync(path, content, ct);
-            return path;
-        }
+        var path = Path.Combine(folder, name);
+        var number = 1;
+        while (Path.Exists(path))
+            path = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(name)}-{++number}{Path.GetExtension(name)}");
+        await File.WriteAllBytesAsync(path, content, ct);
+        return path;
     }
 }

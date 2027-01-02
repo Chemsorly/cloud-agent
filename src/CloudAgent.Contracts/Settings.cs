@@ -18,21 +18,8 @@ public sealed partial record UserSettings(string Instructions, IReadOnlyList<Mcp
     {
         if (Instructions.Length > MostText)
             return "The instructions are too long.";
-        foreach (var server in Servers)
-        {
-            if (!ServerName().IsMatch(server.Name))
-                return $"\"{server.Name}\" can't be the name of a server. Use letters, digits, - and _.";
-            if (string.IsNullOrWhiteSpace(server.Target))
-                return $"The server {server.Name} needs {(server.Transport == McpTransport.Stdio ? "a command" : "an address")}.";
-            if (server.Transport != McpTransport.Stdio
-                && !(Uri.TryCreate(server.Target, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"))
-                return $"The address of {server.Name} has to begin with https:// or http://.";
-            if (server.Instructions?.Length > MostText)
-                return $"The instructions for {server.Name} are too long.";
-            foreach (var value in server.Values ?? [])
-                if (!(server.Transport == McpTransport.Stdio ? VariableName() : HeaderName()).IsMatch(value.Name))
-                    return $"\"{value.Name}\" is not a possible name.";
-        }
+        if (Servers.Select(ProblemWith).FirstOrDefault(p => p is not null) is { } problem)
+            return problem;
         var variables = Variables.Select(v => v.Name).Concat(Servers.SelectMany(s => s.Values ?? []).Select(v => v.PassedAs).OfType<string>()).ToList();
         if (variables.Find(v => !VariableName().IsMatch(v)) is { } wrong)
             return $"\"{wrong}\" can't be the name of a variable. Use letters, digits and _.";
@@ -40,6 +27,21 @@ public sealed partial record UserSettings(string Instructions, IReadOnlyList<Mcp
             return $"{ours} belongs to the session and can't be changed.";
         return Twice(Servers.Select(s => s.Name)) ?? Twice(Variables.Select(v => v.Name))
             ?? Servers.Select(s => Twice((s.Values ?? []).Select(v => v.Name))).FirstOrDefault(p => p is not null);
+    }
+
+    private static string? ProblemWith(McpServer server)
+    {
+        var isCommand = server.Transport == McpTransport.Stdio;
+        if (!ServerName().IsMatch(server.Name))
+            return $"\"{server.Name}\" can't be the name of a server. Use letters, digits, - and _.";
+        if (string.IsNullOrWhiteSpace(server.Target))
+            return $"The server {server.Name} needs {(isCommand ? "a command" : "an address")}.";
+        if (!isCommand && !(Uri.TryCreate(server.Target, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"))
+            return $"The address of {server.Name} has to begin with https:// or http://.";
+        if (server.Instructions?.Length > MostText)
+            return $"The instructions for {server.Name} are too long.";
+        var possible = isCommand ? VariableName() : HeaderName();
+        return server.Values?.FirstOrDefault(v => !possible.IsMatch(v.Name)) is { } wrong ? $"\"{wrong.Name}\" is not a possible name." : null;
     }
 
     private static string? Twice(IEnumerable<string> names) =>

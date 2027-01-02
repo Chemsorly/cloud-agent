@@ -46,18 +46,7 @@ internal sealed class Pictures(ApiClient api, Workspace workspace, RunnerSetting
         switch (entry.Read())
         {
             case ToolCall { Pictures: { Count: > 0 } callPictures } call:
-                var kept = new List<Picture>();
-                foreach (var picture in callPictures)
-                {
-                    if (!stored.TryGetValue(picture.File, out var accepted))
-                    {
-                        accepted = !pictures.TryGetValue(picture.File, out var content)
-                                   || await api.StorePictureAsync(picture.File, content.MediaType, content.Content, ct);
-                        stored[picture.File] = accepted;
-                    }
-                    if (accepted)
-                        kept.Add(picture);
-                }
+                var kept = await StoreAsync(callPictures, pictures, stored, ct);
                 if (kept.Count == callPictures.Count)
                     return entry;
                 var changed = call with { Pictures = kept.Count > 0 ? kept : null };
@@ -73,6 +62,28 @@ internal sealed class Pictures(ApiClient api, Workspace workspace, RunnerSetting
             default:
                 return entry;
         }
+    }
+
+    /// <returns>Those the API has accepted.</returns>
+    private async Task<List<Picture>> StoreAsync(
+        IReadOnlyList<Picture> wanted,
+        IReadOnlyDictionary<Guid, (string MediaType, byte[] Content)> pictures,
+        Dictionary<Guid, bool> stored,
+        CancellationToken ct)
+    {
+        var kept = new List<Picture>();
+        foreach (var picture in wanted)
+        {
+            if (!stored.TryGetValue(picture.File, out var accepted))
+            {
+                accepted = !pictures.TryGetValue(picture.File, out var content)
+                           || await api.StorePictureAsync(picture.File, content.MediaType, content.Content, ct);
+                stored[picture.File] = accepted;
+            }
+            if (accepted)
+                kept.Add(picture);
+        }
+        return kept;
     }
 
     private async Task<List<Picture>> TextPicturesAsync(string text, CancellationToken ct)

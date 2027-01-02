@@ -58,24 +58,25 @@ public abstract class Feed(Wakeups wakeups) : IDisposable
             {
                 // Lost, silent for too long, or somebody asked for a new one.
             }
-            if (IsConnected)
-                pause = TimeSpan.Zero;
-            pause = _connection.IsCancellationRequested ? TimeSpan.Zero
-                : pause == TimeSpan.Zero ? TimeSpan.FromMilliseconds(300)
-                : pause * 2 < LongestPause ? pause * 2 : LongestPause;
+            pause = _connection.IsCancellationRequested ? TimeSpan.Zero : LongerThan(IsConnected ? TimeSpan.Zero : pause);
         }
     }
+
+    private static TimeSpan LongerThan(TimeSpan pause) =>
+        pause == TimeSpan.Zero ? TimeSpan.FromMilliseconds(300)
+        : pause * 2 < LongestPause ? pause * 2 : LongestPause;
 
     public void Dispose()
     {
         wakeups.Awake -= ConnectAgain;
         _end.Cancel();
+        _end.Dispose();
         GC.SuppressFinalize(this);
     }
 
     private async Task NoticeAsync()
     {
-        await Task.Delay(Unnoticed);
+        await Task.Delay(Unnoticed, CancellationToken.None);
         if (IsConnected || IsLost || IsGone || _end.IsCancellationRequested)
             return;
         IsLost = true;

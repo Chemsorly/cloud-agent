@@ -39,7 +39,7 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
         // An open stream must not hold up the end of the API. The browser connects to another replica.
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
         using var subscription = news.Subscribe(session);
-        string? draft = null, info = null;
+        var known = new Known();
         while (true)
         {
             Seen? seen;
@@ -54,21 +54,17 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
             if (seen is null)
                 yield break; // Deleted.
 
-            var part = new StreamPart(seen.Events);
             if (seen.Events is [.., var last])
                 after = last.Seq;
-            var more = seen.Events.Count == MostEvents;
-            if (!more)
+            if (seen.Events.Count == MostEvents)
             {
-                // The draft belongs to the end of the log.
-                var (newDraft, newInfo) = (Sql.ToJson(seen.Draft), Sql.ToJson(seen.Info));
-                part = part with { Draft = newDraft == draft ? null : seen.Draft, Session = newInfo == info ? null : seen.Info };
-                (draft, info) = (newDraft, newInfo);
+                // There is more. The draft belongs to the end of the log.
+                yield return new SseItem<string>(Sql.ToJson(new StreamPart(seen.Events)));
+                continue;
             }
+            var part = known.Change(seen);
             if (part is not { Events: [], Draft: null, Session: null })
                 yield return new SseItem<string>(Sql.ToJson(part));
-            if (more)
-                continue;
 
             var changed = false;
             try
@@ -106,4 +102,20 @@ internal sealed class SessionStream(NpgsqlDataSource database, SessionNews news,
                 r.Json<System.Text.Json.JsonElement>("data")), ct);
 
     private sealed record Seen(List<SessionEvent> Events, Entry[] Draft, SessionInfo Info);
+
+    /// <summary>What the browser has already.</summary>
+    private sealed class Known
+    {
+        private string? _draft;
+        private string? _info;
+
+        /// <returns>The new entries, and draft and state only when they are different from last time.</returns>
+        public StreamPart Change(Seen seen)
+        {
+            var (draft, info) = (Sql.ToJson(seen.Draft), Sql.ToJson(seen.Info));
+            var part = new StreamPart(seen.Events, draft == _draft ? null : seen.Draft, info == _info ? null : seen.Info);
+            (_draft, _info) = (draft, info);
+            return part;
+        }
+    }
 }

@@ -107,19 +107,7 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
                 case var _ when _muted:
                     break;
                 case "plan":
-                    if (mapping.ParentOf(node) is not null)
-                        break;
-                    var tasks = new TaskList([.. node.Items("entries").Select(o =>
-                        new AgentTask(o.Text("content") ?? "", o.Text("status") switch
-                        {
-                            "completed" => TaskState.Done,
-                            "in_progress" => TaskState.InProgress,
-                            _ => TaskState.Open
-                        }))]);
-                    if (_turn is null)
-                        Log(tasks);
-                    else
-                        _tasks = tasks;
+                    HandleTasks(node);
                     break;
                 case "agent_message_chunk" or "agent_thought_chunk" when node.Text("content", "text") is { } text:
                     // What a subagent says goes to the agent that started it, and its result is in the call.
@@ -247,6 +235,23 @@ internal sealed class Chat(AgentMapping mapping, TimeProvider time)
         if (_text is { Text.Length: > 0 } text)
             Log(text.ToData());
         _text = null;
+    }
+
+    private void HandleTasks(JsonNode? node)
+    {
+        if (mapping.ParentOf(node) is not null)
+            return;
+        var tasks = new TaskList([.. node.Items("entries").Select(o =>
+            new AgentTask(o.Text("content") ?? "", o.Text("status") switch
+            {
+                "completed" => TaskState.Done,
+                "in_progress" => TaskState.InProgress,
+                _ => TaskState.Open
+            }))]);
+        if (_turn is null)
+            Log(tasks);
+        else
+            _tasks = tasks;
     }
 
     private void HandleCall(string id, JsonObject update)

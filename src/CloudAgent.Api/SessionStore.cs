@@ -256,18 +256,20 @@ internal sealed class SessionStore(NpgsqlDataSource database, ApiSettings settin
          select *, (select json_agg(item order by id) from inbox
                     where session = sessions.id and state = 'waiting' and kind = 'Prompt') as waiting
          from sessions where {condition}
-         """, values, row => new SessionInfo(
-            row.Get<Guid>("id"), row.Get<string>("agent")!, State(row), row.Get<DateTimeOffset>("last_activity"),
-            row.Get<long>("last_seq"), row.Get<long>("seen_seq"), row.Json<Machine>("machine"), row.Get<string>("name"),
-            row.Get<string>("model") is { } model ? new ModelChoice(model, row.Get<string>("effort")) : null,
-            AwakeUntil(row),
-            row.Get<string>("waiting") is null ? null : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)],
-            row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
-            row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
-            row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
-            row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
-            row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers"),
-            row.Get<bool>("awake") && row.Get<Guid?>("runner_start") is not null ? logins.SourceOf(row.Get<string>("agent")!, row.Get<Guid?>("login")) : null), ct);
+         """, values, InfoOf, ct);
+
+    private SessionInfo InfoOf(NpgsqlDataReader row) => new(
+        row.Get<Guid>("id"), row.Get<string>("agent")!, State(row), row.Get<DateTimeOffset>("last_activity"),
+        row.Get<long>("last_seq"), row.Get<long>("seen_seq"), row.Json<Machine>("machine"), row.Get<string>("name"),
+        row.Get<string>("model") is { } model ? new ModelChoice(model, row.Get<string>("effort")) : null,
+        AwakeUntil(row),
+        row.Get<string>("waiting") is null ? null : [.. row.Json<InboxItem[]>("waiting").Select(i => i.Prompt!)],
+        row.Get<bool>("awake") && row.Get<string>("pod_problem") is { } problem ? Enum.Parse<PodProblem>(problem) : null,
+        row.Get<bool>("awake") ? row.Get<string>("pod_detail") : null, row.Get<string>("last_line"),
+        row.Get<string>("last_end") is { } end ? Enum.Parse<TurnEnd>(end) : null, row.Get<DateTimeOffset?>("turn_since"),
+        row.Get<DateTimeOffset?>("seen_at"), row.Get<bool>("has_started") ? true : null, row.Get<int?>("drive_used"),
+        row.Get<string[]>("open_askings") is { Length: > 0 } ? true : null, row.Get<Guid[]>("servers"),
+        row.Get<bool>("awake") && row.Get<Guid?>("runner_start") is not null ? logins.SourceOf(row.Get<string>("agent")!, row.Get<Guid?>("login")) : null);
 
     private DateTimeOffset? AwakeUntil(NpgsqlDataReader row) => State(row) is SessionState.Ready or SessionState.WaitingForYou
         ? row.Get<DateTimeOffset>("last_activity") + settings.IdleTime

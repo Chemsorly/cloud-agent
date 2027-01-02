@@ -35,13 +35,7 @@ public static class LineDiff
 
     private static void Compare(ReadOnlySpan<string> old, ReadOnlySpan<string> now, int offset, Action<LineChange, int, string> add)
     {
-        // Length of the longest common sequence of everything from here on.
-        var common = (long)old.Length * now.Length <= MostPairs ? new int[old.Length + 1, now.Length + 1] : null;
-        if (common is not null)
-            for (var i = old.Length - 1; i >= 0; i--)
-                for (var j = now.Length - 1; j >= 0; j--)
-                    common[i, j] = old[i] == now[j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
-
+        var common = (long)old.Length * now.Length <= MostPairs ? CommonLengths(old, now) : null;
         var (a, b) = (0, 0);
         while (a < old.Length || b < now.Length)
             if (common is not null && a < old.Length && b < now.Length && old[a] == now[b])
@@ -54,6 +48,16 @@ public static class LineDiff
                 add(LineChange.Removed, offset + a, old[a++]);
             else
                 add(LineChange.Added, offset + b, now[b++]);
+    }
+
+    /// <returns>For every pair of lines: the length of the longest common sequence of everything from there on.</returns>
+    private static int[,] CommonLengths(ReadOnlySpan<string> old, ReadOnlySpan<string> now)
+    {
+        var common = new int[old.Length + 1, now.Length + 1];
+        for (var i = old.Length - 1; i >= 0; i--)
+            for (var j = now.Length - 1; j >= 0; j--)
+                common[i, j] = old[i] == now[j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
+        return common;
     }
 
     private static string[] Lines(string? text) =>

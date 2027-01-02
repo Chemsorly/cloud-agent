@@ -38,7 +38,7 @@
                 <legend>MCP servers</legend>
                 @foreach (var server in servers)
                 {
-                    <label @key="server.Id"><input type="checkbox" checked="@Servers.Contains(server.Id!.Value)" @onchange="e => Pick(server.Id!.Value, e.Value is true)" />@server.Name</label>
+                    <label @key="server.Id"><input type="checkbox" checked="@Chosen().Contains(server.Id!.Value)" @onchange="e => Pick(server.Id!.Value, e.Value is true)" />@server.Name</label>
                 }
             </fieldset>
         }
@@ -75,7 +75,7 @@
     private ModelChoice? Model => _isModelPicked ? _model : Feed.Sessions?.FirstOrDefault(s => s.Agent == Agent && s.Model is not null)?.Model;
 
     /// <summary>Those of the session that was used last, as far as they still exist. All of them before the first session.</summary>
-    private IReadOnlyList<Guid> Servers => _servers ??
+    private IReadOnlyList<Guid> Chosen() => _servers ??
     [
         .. (_settings?.Servers ?? []).Select(s => s.Id!.Value).Where(id => Feed.Sessions?.FirstOrDefault()?.Servers?.Contains(id) != false)
     ];
@@ -98,7 +98,7 @@
 
     private void Pick(string agent) => (_agent, _model, _isModelPicked) = (agent, null, false);
 
-    private void Pick(Guid server, bool isPicked) => _servers = isPicked ? [.. Servers, server] : [.. Servers.Where(s => s != server)];
+    private void Pick(Guid server, bool isPicked) => _servers = isPicked ? [.. Chosen(), server] : [.. Chosen().Where(s => s != server)];
 
     private Task KeepAsync(string? text)
     {
@@ -117,7 +117,7 @@
         {
             _settings ??= await Api.ReadSettingsAsync();
             // The same list as long as nothing is changed, so the comparison below sees that.
-            _servers ??= Servers;
+            _servers ??= Chosen();
             NewSession With(Guid id, Guid prompt) => new(id, agent, new Prompt(prompt, _text ?? "", _files.Files), Model, _machine, _servers);
             if (_last.Session is null || With(_last.Id, _last.Prompt) != _last.Session)
             {

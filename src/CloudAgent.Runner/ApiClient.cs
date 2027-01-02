@@ -12,6 +12,7 @@ internal sealed class RunnerRefusedException(HttpStatusCode status) : Exception(
 /// <summary>Calls to the API. Each one is repeated until the API is there.</summary>
 internal sealed class ApiClient(HttpClient http, RunnerSettings settings, ILogger<ApiClient> logger)
 {
+    private static readonly TimeSpan FirstPause = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(5);
 
     public static void Configure(HttpClient http, RunnerSettings settings)
@@ -59,35 +60,34 @@ internal sealed class ApiClient(HttpClient http, RunnerSettings settings, ILogge
     private async Task<T> SendAsync<T>(
         HttpMethod method, string address, Func<HttpContent>? content, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
     {
-        var pause = TimeSpan.FromMilliseconds(100);
-        for (var attempt = 1; ; attempt++)
+        var pause = FirstPause;
+        while (true)
         {
+            string problem;
             try
             {
                 using var request = new HttpRequestMessage(method, address);
-                if (content is not null)
-                    request.Content = content();
+                request.Content = content?.Invoke();
                 using var response = await http.SendAsync(request, ct);
                 if (response.IsSuccessStatusCode)
                     return await read(response);
-                // Everything the API says about our request won't change by asking again.
-                if ((int)response.StatusCode is >= 400 and < 500 and not (408 or 429))
+                if (IsFinal(response.StatusCode))
                     throw new RunnerRefusedException(response.StatusCode);
-                Report($"status {(int)response.StatusCode}");
+                problem = $"status {(int)response.StatusCode}";
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException
                                        || (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
-                Report(ex.Message);
+                problem = ex.Message;
             }
+            // Once is enough.
+            if (pause == FirstPause)
+                logger.LogWarning("The API doesn't answer ({Reason}), trying again", problem);
             await Task.Delay(pause, ct);
             pause = pause * 2 < LongestPause ? pause * 2 : LongestPause;
-
-            void Report(string reason)
-            {
-                if (attempt == 1)
-                    logger.LogWarning("The API doesn't answer ({Reason}), trying again", reason);
-            }
         }
     }
+
+    /// <summary>What the API says about our request won't change by asking again.</summary>
+    private static bool IsFinal(HttpStatusCode status) => (int)status is >= 400 and < 500 and not (408 or 429);
 }

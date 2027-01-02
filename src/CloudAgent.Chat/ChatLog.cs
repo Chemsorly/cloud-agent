@@ -65,10 +65,7 @@ public sealed class ChatLog
     {
         if (entry.Read() is not { } data)
             return; // From a newer version. After a reload the app knows it.
-        if (data is Usage usage)
-            Usage = usage;
-        if (data is TaskList tasks)
-            Tasks = tasks;
+        KeepState(data);
         if (KeyOf(data, entry.Turn, entry.Seq) is not { } key)
             return;
         if (_places.TryGetValue(key, out var place))
@@ -88,10 +85,7 @@ public sealed class ChatLog
         {
             if (entry.Read() is not { } data)
                 continue;
-            if (data is Usage usage)
-                Usage = usage;
-            if (data is TaskList tasks)
-                Tasks = tasks;
+            KeepState(data);
             if (KeyOf(data, entry.Turn, 0) is not { } key)
                 continue;
             var now = DateTimeOffset.UtcNow;
@@ -110,6 +104,14 @@ public sealed class ChatLog
         }
         _drafted = drafted;
         Items = items;
+    }
+
+    private void KeepState(EventData data)
+    {
+        if (data is Usage usage)
+            Usage = usage;
+        if (data is TaskList tasks)
+            Tasks = tasks;
     }
 
     /// <returns>Null for what isn't part of the conversation.</returns>
