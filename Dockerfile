@@ -76,5 +76,9 @@ COPY --from=build /out/Runner/ /opt/cloud-agent/runner/
 
 FROM session AS session-opencode
 COPY --from=opencode --chown=0:0 /agent/ /opt/opencode/
-ENV AGENT_COMMAND="/opt/opencode/opencode acp"
+# Everything OpenCode knows. The runner takes the models of the configuration out of it, and OpenCode gets only those.
+ADD --chmod=644 https://models.dev/api.json /opt/opencode/models.json
+ENV AGENT_COMMAND="/opt/opencode/opencode acp" \
+    OPENCODE_MODELS_PATH=/drive/home/.config/opencode/models.json \
+    OPENCODE_DISABLE_MODELS_FETCH=1
 COPY --from=build /out/Runner/ /opt/cloud-agent/runner/

@@ -17,7 +17,11 @@ internal class AgentMapping
     };
 
     /// <summary>Writes the agent's settings before it starts. They are ours, so they are written every time.</summary>
-    public virtual void WriteSettings(string home) { }
+    /// <param name="login">What the agent gets as variables.</param>
+    public virtual void WriteSettings(string home, IReadOnlyList<Variable> login) { }
+
+    /// <summary>Secrets inside of a login that is more than one value. They are hidden in the chat like the login itself.</summary>
+    public virtual IEnumerable<string> SecretsIn(Variable login) => [];
 
     /// <summary>Texts the agent reads before everything else, in every session. They stay out of the workspace.</summary>
     /// <param name="environment">Where the agent is.</param>

@@ -8,7 +8,7 @@
 - **An ingress** with a certificate. It must not cut or collect long answers: the browser holds one open for live updates.
 - **A login for the agent.** For Claude: a token of a subscription from `claude setup-token`, or an API key. It can be one for the installation, or
   everybody adds their own, see [Logins for the agent](#logins-for-the-agent).
-  OpenCode can be added, with an API key of Command Code.
+  OpenCode can be added, with the provider of your choice.
 
 Nodes can be x86 or ARM.
 
@@ -28,7 +28,7 @@ kubectl label namespace cloud-agent pod-security.kubernetes.io/enforce=baseline
 |---|---|---|
 | `cloud-agent-database` | `username`, `password` | |
 | `cloud-agent-claude` | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Only for a login of the installation. Every key becomes a variable of the agent |
-| `cloud-agent-opencode` | `COMMANDCODE_API_KEY` | The same for OpenCode |
+| `cloud-agent-opencode` | `OPENCODE_CONFIG_CONTENT` or `COMMANDCODE_API_KEY` | The same for OpenCode, see [below](#logins-for-the-agent) |
 
 Put the value of each into a file without a line break at its end, so it isn't in the history of your shell:
 
@@ -54,7 +54,27 @@ agents:
   # claude: null                      # takes Claude away
 ```
 
-OpenCode uses Command Code with the model DeepSeek V4.1 Flash, also for its work in the background. It offers no other model.
+**OpenCode** takes one of these:
+
+- **A configuration of your own** in `OPENCODE_CONFIG_CONTENT`: the content of an `opencode.json` with providers, models and keys. Only the
+  models it names can be used, also when OpenCode knows more of a provider. `model` is the one it starts with, and also the one for its work in the
+  background, like naming a session. So always set it.
+- **A key of Command Code** in `COMMANDCODE_API_KEY`. Then there is only the model DeepSeek V4.1 Flash. This is also what people can add in the settings.
+
+```json
+{
+  "model": "my-provider/my-model",
+  "providers": {
+    "my-provider": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://llm.example.com/v1", "apiKey": "..." },
+      "models": { "my-model": { "name": "My model" } }
+    }
+  }
+}
+```
+
+The agent can read both, like every login. In the chat, the keys in it are hidden.
 
 A session gets a change at its next start. When a login is used up, the session stops and says so. It never changes to another one by itself.
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CloudAgent.Acp;
 using CloudAgent.Contracts;
 using CloudAgent.Runner.Agents;
@@ -188,6 +189,29 @@ public sealed class MappingTests
     {
         Assert.Equal(TurnEnd.LoginExpired, TurnFailure.ReasonOf(new AcpErrorException(AcpErrorCodes.AuthRequired, "x")));
         Assert.Equal(TurnEnd.Failed, TurnFailure.ReasonOf(new AcpErrorException(1, "x")));
+    }
+
+    [Theory]
+    [InlineData("""{"model":"go/a","provider":{"go":{"options":{"apiKey":"x"},"models":{"a":{}}},"cc":{"models":{"maker/b":{},"mine":{"id":"maker/c"}}},"own":{"models":{"z":{}}}}}""", "go:a cc:maker/b,maker/c")]
+    [InlineData("""{"model":"go/a#high","agents":{"title":{"model":"cc/maker/b"}},"providers":{"go":{"settings":{"apiKey":"x"}},"cc":{}}}""", "go:a cc:maker/b")]
+    [InlineData("""{"small_model":"go/fast"}""", "go:fast")]
+    [InlineData("{ not json", ""), InlineData(null, "")]
+    public void OpenCode_knows_only_the_models_of_the_configuration(string? configuration, string expected)
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var catalog = Path.Combine(folder, "all.json");
+        File.WriteAllText(catalog, """
+            {"go":{"api":"https://go.example.com","models":{"a":{"name":"A"},"fast":{},"expensive":{}}},
+             "cc":{"models":{"maker/b":{},"maker/c":{},"maker/expensive":{}}},"free":{"models":{"a":{}}}}
+            """);
+
+        new OpenCodeMapping(catalog).WriteSettings(folder,
+            [configuration is null ? new Variable("COMMANDCODE_API_KEY", "x") : new Variable("OPENCODE_CONFIG_CONTENT", configuration)]);
+
+        var models = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, ".config", "opencode", "models.json")))!.AsObject();
+        Assert.Equal(expected, string.Join(' ', models.Select(p => $"{p.Key}:{string.Join(',', p.Value!["models"]!.AsObject().Select(m => m.Key))}")));
+        if (models["go"] is { } go)
+            Assert.Equal("https://go.example.com", (string?)go["api"]);
     }
 
     [Fact]
